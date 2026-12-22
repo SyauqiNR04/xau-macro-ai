@@ -44,9 +44,25 @@ def scan_mode(df, mode, events, slip, now_day):
     cand, _ = build_mode_candidates(df, mode, slippage_usd=slip, events=events)
     tr, _ = simulate_mode(df, cand, mode, slippage_usd=slip)
     today = tr[tr["entry_time"].dt.normalize() == now_day] if len(tr) else tr
+    last_time = df["time"].iloc[-1]
+    trades = []
+    for _, t in today.iterrows():
+        held = int(((t.exit_time - t.entry_time) / pd.Timedelta(minutes=5))) + 1
+        # simulate_mode menutup posisi yang belum selesai di candle terakhir sebagai TIME: itu masih TERBUKA
+        is_open = t.exit_reason == "TIME" and t.exit_time == last_time and held < mode.max_hold_bars
+        trades.append({"entry_time_utc": str(t.entry_time), "direction": "LONG" if int(t.direction) == 1 else "SHORT",
+                       "entry": round(float(t.entry), 3), "stop_loss": round(float(t.stop), 3),
+                       "take_profit": round(float(t.target), 3), "open": bool(is_open),
+                       "exit_time_utc": None if is_open else str(t.exit_time),
+                       "exit": None if is_open else round(float(t.exit), 3),
+                       "exit_reason": None if is_open else t.exit_reason,
+                       "R": None if is_open else round(float(t.R), 3),
+                       "unrealized_R": round(float(t.R), 3) if is_open else None})
+    closed_r = sum(x["R"] for x in trades if x["R"] is not None)
     out = {"mode": mode.name, "description": mode.description,
-           "today": {"trades": int(len(today)), "realized_R_closed": round(float(today["R"].sum()), 3) if len(today) else 0.0,
+           "today": {"trades": int(len(today)), "realized_R_closed": round(float(closed_r), 3),
                      "max_trades_day": mode.max_trades_day, "daily_loss_r": mode.daily_loss_r},
+           "trades_today": trades,
            "setups": []}
     if mode.max_trades_day is not None and len(today) >= mode.max_trades_day:
         out["day_blocked"] = "batas trade harian tercapai"
@@ -112,17 +128,14 @@ def scan_mode(df, mode, events, slip, now_day):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--slippage", type=float, default=0.10)
-    ap.add_argument("--lookback-hours", type=float, default=24.0)
-    args = ap.parse_args()
+def run_scan(slippage: float = 0.10, lookback_hours: float = 24.0, write: bool = True) -> dict:
+    """Pindai data M5 terbaru untuk semua strategi beku. Dipakai juga oleh bot Telegram."""
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     frozen = yaml.safe_load((ROOT / "frozen_strategies.yaml").read_text(encoding="utf-8"))
     s, ex, d = cfg["strategy"], cfg["execution"], cfg["data"]
     m5_last = pd.read_csv(ROOT / d["raw_dir"] / f"{d['symbol_file']}_m5.csv", usecols=["time"]).iloc[-1, 0]
     last_t = pd.to_datetime(m5_last, utc=True)
-    start = last_t - pd.Timedelta(hours=args.lookback_hours)
+    start = last_t - pd.Timedelta(hours=lookback_hours)
     df = build_signals(ROOT / d["raw_dir"], d["symbol_file"], left=s["pivot_left"], right=s["pivot_right"],
                        max_age_days=s["max_pivot_age_days"], tolerance_atr=s["zone_tolerance_atr"],
                        min_pivots=s["min_zone_pivots"], max_width_atr=s["max_zone_width_atr"],
@@ -153,11 +166,23 @@ def main():
               "strategies": {}}
     now_day = last_t.normalize()
     for role, spec in frozen["strategies"].items():
-        result["strategies"][role] = scan_mode(df, MODES[spec["mode"]], events, args.slippage, now_day)
-    out = ROOT / d["reports_dir"] / "frozen_live_signal.json"
-    out.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
+        result["strategies"][role] = scan_mode(df, MODES[spec["mode"]], events, slippage, now_day)
+    for role, spec in frozen["strategies"].items():
+        result["strategies"][role]["role_label"] = spec.get("role", role)
+    if write:
+        out = ROOT / d["reports_dir"] / "frozen_live_signal.json"
+        out.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
+    return result
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--slippage", type=float, default=0.10)
+    ap.add_argument("--lookback-hours", type=float, default=24.0)
+    args = ap.parse_args()
+    result = run_scan(args.slippage, args.lookback_hours)
     print(json.dumps(result, indent=2, default=str))
-    print(f"\nTersimpan: {out}")
+    print(f"\nTersimpan: {ROOT / 'reports' / 'frozen_live_signal.json'}")
 
 
 if __name__ == "__main__":
