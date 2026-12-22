@@ -1,4 +1,6 @@
-"""Pemindai sinyal SnR v2 untuk UJI DEMO / forward test (tidak membuka order).
+"""USANG: untuk forward test pakai scripts/frozen_live_signal.py (strategi beku v3 + intraday).
+
+Pemindai sinyal SnR v2 untuk UJI DEMO / forward test (tidak membuka order).
 
 Aturan v2 yang dipakai = varian ``I_all_no_fib`` dari ablation development:
   sinyal SnR asli + blackout news + sesi London/NY + filter biaya + konfirmasi stop-entry

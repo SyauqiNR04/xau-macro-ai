@@ -51,11 +51,12 @@ strategies:
 not_selected:
   scalping: "rapuh terhadap biaya (negatif pada slippage 0.20); dievaluasi ulang hanya jika slippage demo <= 0.10"
 
-# Wajib dipenuhi SEBELUM forward test dimulai
+# Wajib dipenuhi SEBELUM forward test dimulai (selesai 2026-12-22)
 prerequisites:
-  - "Perbarui kalender FOMC (src/xau/improve.py::FOMC_DATES_NY) untuk 2026-2027 dari federalreserve.gov; saat ini berakhir 2025-12-10"
-  - "Perbarui data/processed/cpi_release_calendar.csv; saat ini berakhir 2026-10-14"
-  - "Pemindai live (scripts/snr_v2_live_signal.py) masih memakai aturan v2; ganti ke mode beku di atas"
+  - done: "Kalender FOMC 2026-2027 ditambahkan dari federalreserve.gov (2027 tentatif; cek ulang tiap kuartal)"
+  - done: "Jadwal CPI s.d. 2027-12-10 dari bls.gov/schedule via scripts/update_cpi_schedule.py"
+  - done: "Pemindai live scripts/frozen_live_signal.py memakai mode beku (menggantikan snr_v2_live_signal.py)"
+  - note: "Blackout news hanya CPI, perkiraan NFP, dan FOMC. Menambah news lain = versi beku baru + uji ulang development"
 
 forward_test:
   account: demo
