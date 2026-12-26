@@ -43,6 +43,8 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from xau.mt5_feed import update_raw  # noqa: E402
 from xau import risk  # noqa: E402
 from xau import coach  # noqa: E402
+from xau import executor as ex  # noqa: E402
+from xau.mt5_feed import TERMINAL  # noqa: E402
 
 STATE = ROOT / "reports" / "telegram_bot_state.json"
 LOG = ROOT / "reports" / "forward_test_signals.csv"
@@ -135,6 +137,73 @@ class Bot:
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tim-analis")
         self._cal_cache = (None, [])
         self.backlog = coach.Backlog(BACKLOG)
+        # eksekusi otomatis (khusus akun demo): hanya bila pengguna sendiri mengisi AUTO_TRADE=1 di .env
+        self.auto_on = os.getenv("AUTO_TRADE", "0").strip() == "1" and not args.no_mt5
+        roles = tuple(r.strip() for r in os.getenv("AUTO_ROLES", "primary,secondary").split(",") if r.strip())
+        self.auto_cfg = ex.AutoConfig(risk_pct=float(os.getenv("AUTO_RISK_PCT", "1")),
+                                      max_risk_pct=float(os.getenv("AUTO_MAX_RISK_PCT", "2")),
+                                      basis=os.getenv("AUTO_BASIS", "balance").strip().lower(),
+                                      dry_run=args.dry_run or os.getenv("AUTO_DRY_RUN", "0").strip() == "1",
+                                      roles=roles)
+
+    # --- eksekusi otomatis ----------------------------------------------------------------
+    def broker(self):
+        return ex.Mt5Broker(TERMINAL, dry_run=self.auto_cfg.dry_run)
+
+    def auto_sync(self, events: list[dict]) -> None:
+        try:
+            with self.broker() as b:
+                msgs = ex.Executor(b, self.state, self.auto_cfg).sync(journal=self.journal, result=self.result,
+                                                                      events=events, now=now_utc())
+        except Exception as e:
+            traceback.print_exc()
+            self.warn_once(f"Eksekusi otomatis gagal dijalankan: {type(e).__name__}: {e}")
+            return
+        for m in msgs:
+            print("[auto] " + re.sub(r"<[^>]+>", "", m).replace("\n", " | "))
+            self.tg.send(self.chat_id, m)
+
+    def auto_text(self, arg: str | None) -> str:
+        st = self.state.setdefault("auto", {"orders": {}, "paused": False, "warned": []})
+        if arg in ("on", "off"):
+            st["paused"] = arg == "off"
+            save_state(self.state)
+            if not self.auto_on:
+                return "ℹ️ Saklar tersimpan, tetapi eksekusi otomatis belum aktif: isi <code>AUTO_TRADE=1</code> di .env lalu nyalakan ulang bot."
+            return ("⏸ <b>Eksekusi otomatis DIJEDA.</b> Sinyal baru tidak akan dipasang. Order/posisi yang sudah ada tetap "
+                    "dijaga (SL/TP, batas waktu) dan dicatat.\nLanjutkan dengan <code>/auto on</code>."
+                    if st["paused"] else "▶️ <b>Eksekusi otomatis LANJUT.</b> Sinyal baru akan dipasang otomatis.")
+        c = self.auto_cfg
+        lines = ["🤖 <b>Eksekusi otomatis</b>"]
+        if not self.auto_on:
+            lines.append("Status: <b>MATI</b> (isi <code>AUTO_TRADE=1</code> di .env untuk menyalakan; khusus akun demo).")
+        else:
+            lines.append("Status: " + ("<b>DIJEDA</b> (/auto on untuk lanjut)" if st.get("paused") else "<b>AKTIF</b>")
+                         + (" · <i>mode simulasi, tidak mengirim order</i>" if c.dry_run else ""))
+        lines.append(f"Strategi: {', '.join(tb.ROLE_NAME.get(r, r) for r in c.roles)}")
+        lines.append(f"Ukuran lot: risiko {c.risk_pct:g}% dari {'ekuitas' if c.basis == 'equity' else 'saldo'} per trade "
+                     f"(dihitung ulang tiap order → ikut naik/turun bersama saldo). Batas: lot minimum dipakai bila risikonya ≤ {c.max_risk_pct:g}%.")
+        lines.append("SL &amp; TP: persis dari sinyal strategi beku (TP 1,5R).")
+        try:
+            with self.broker() as b:
+                a, sy = b.account(), b.symbol()
+            lines.append(f"\n💼 Akun {'DEMO' if a['demo'] else '<b>REAL — eksekusi DITOLAK</b>'}: saldo {a['balance']:,.2f} {a['currency']}, "
+                         f"ekuitas {a['equity']:,.2f}")
+            lines.append("Algo Trading MT5: " + ("menyala ✅" if a["trade_allowed"] else "<b>mati</b> — nyalakan tombol Algo Trading di MT5"))
+            basis = a["equity"] if c.basis == "equity" else a["balance"]
+            for sl in (3.0, 4.0, 6.0):
+                z = ex.size_lot(basis, c.risk_pct, sl, sy["contract"], sy["vol_min"], sy["vol_step"], sy["vol_max"], c.max_risk_pct)
+                lines.append(f"• SL {sl:g} USD/oz → " + (f"{z['lot']} lot, risiko {z['risk_usd']} USD ({z['risk_pct']}%)"
+                                                       if not z["skip"] else f"dilewati: {z['skip']}"))
+        except Exception as e:
+            lines.append(f"\n⚠️ Tidak bisa membaca akun MT5: {tb.esc(str(e))}")
+        act = [(k, o) for k, o in st.get("orders", {}).items() if o.get("status") in ("pending", "open")]
+        lines.append("\n<b>Order/posisi aktif</b>: " + ("tidak ada" if not act else ""))
+        for k, o in act:
+            lines.append(f"• #{k} {tb.ROLE_NAME.get(o['role'], o['role'])}: {'menunggu terpicu' if o['status'] == 'pending' else 'posisi terbuka'}, "
+                         f"{o['volume']} lot, risiko {o['risk_usd']} USD")
+        lines.append("\n/auto off — jeda · /auto on — lanjut")
+        return "\n".join(lines)
 
     # --- tim analis ---------------------------------------------------------------------
     def calendar(self, hours: float = 48) -> list[dict]:
@@ -328,9 +397,13 @@ class Bot:
             if ev["type"] == "setup" and ev["kind"] in ("PENDING", "TRIGGERED"):
                 mode = self.result["strategies"][ev["role"]]["mode"]
                 r = self.journal.register_signal(ev["key"], ev["role"], mode, ev["item"], stamp)
-                text += (f"\n\n🆔 <b>Sinyal #{r['id']}</b>\n"
-                         f"Sudah terisi? kirim <code>/fill HARGA {r['id']}</code>\n"
-                         f"Tidak diambil? kirim <code>/skip {r['id']}</code>")
+                if self.auto_on and ev["role"] in self.auto_cfg.roles and not self.state.get("auto", {}).get("paused"):
+                    text += (f"\n\n🆔 <b>Sinyal #{r['id']}</b>\n"
+                             f"🤖 Order dipasang otomatis oleh bot; terisi/tutup dicatat sendiri dari MT5.")
+                else:
+                    text += (f"\n\n🆔 <b>Sinyal #{r['id']}</b>\n"
+                             f"Sudah terisi? kirim <code>/fill HARGA {r['id']}</code>\n"
+                             f"Tidak diambil? kirim <code>/skip {r['id']}</code>")
                 if not self.journal_has_risk(ev["key"]):
                     text += self.risk_assess(ev, r["id"], stamp)
             elif ev["type"] == "setup" and self.journal.by_key(ev["key"]):
@@ -342,6 +415,8 @@ class Bot:
                 t_ = ev["item"]
                 self.team_postmortem(ev["role"], f"{t_['direction']} entry {t_['entry']} exit {t_['exit']} "
                                      f"({t_['exit_reason']}), {t_['R']:+.2f}R", None, t_["entry_time_utc"], "simulasi bot")
+        if self.auto_on:
+            self.auto_sync(events)
         self.journal.save()
         for w in self.result.get("warnings", []):
             self.warn_once(w)
@@ -396,6 +471,11 @@ class Bot:
                 return
             msg_id = self.tg.send(self.chat_id, "🔬 Peneliti sedang mencari ide, tunggu sebentar (10–60 detik)...")
             self.team_research(reply_to=msg_id)
+            return
+        if cmd in ("/auto", "/stop"):
+            a = (msg.get("text") or "").split()[1:]
+            arg = "off" if cmd == "/stop" else (a[0].lower() if a else None)
+            self.tg.send(self.chat_id, self.auto_text(arg))
             return
         if cmd == "/risiko":
             self.tg.send(self.chat_id, self.risk_text())

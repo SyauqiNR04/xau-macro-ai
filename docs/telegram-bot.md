@@ -157,3 +157,25 @@ Uji tanpa mengirim pesan ke Telegram:
 ```
 
 Mode `--dry-run` menulis ke file `*.dryrun.*` tersendiri, jadi jurnal dan backlog asli tidak tersentuh.
+
+## Eksekusi otomatis (khusus akun demo)
+
+Agar tidak ada sinyal yang terlewat selama forward test, bot dapat memasang order sendiri di MT5 **demo**.
+Defaultnya mati, dan baru aktif bila pengguna sendiri mengisi `AUTO_TRADE=1` di `.env` lalu menyalakan tombol **Algo Trading** di MT5.
+
+| Bagian | Aturan |
+|---|---|
+| Order | BUY STOP di harga trigger sinyal; SL dan TP persis dari strategi beku (TP 1,5R) |
+| Ukuran lot | `risiko% × saldo ÷ (jarak SL per oz × 100 oz)`, dibulatkan ke 0,01 terdekat, dihitung ulang setiap order. Lot ikut naik saat saldo naik (compounding) dan turun saat saldo turun |
+| Batas risiko | Lot minimum 0,01 hanya dipakai bila risikonya ≤ `AUTO_MAX_RISK_PCT` (default 2%); kalau lebih, sinyal dilewati dan dicatat |
+| Batal | Order dihapus saat sinyal batal, kedaluwarsa, atau diblokir aturan harian; order juga diberi waktu kedaluwarsa di broker |
+| Tutup waktu | Posisi ditutup saat batas waktu tahan habis (v3: 4 jam) atau jam tutup paksa intraday |
+| Jurnal | Fill, exit, slippage, dan R dicatat otomatis dari riwayat transaksi MT5 (`/fill` dan `/exit` tidak perlu) |
+| Pengaman | Menolak akun real; satu order/posisi per strategi; magic number per strategi (posisi manual tidak disentuh); `/auto off` atau `/stop` untuk menjeda |
+
+Di data backtest 2020–2024 (jarak SL median 3,7 USD/oz), saldo $1.000 dengan risiko 1% menghasilkan risiko nyata rata-rata 1,0% (0,67–1,53%) per trade, tanpa sinyal yang dilewati.
+
+Perintah: `/auto` (status, saldo, contoh lot), `/auto off`, `/auto on`, `/stop`.
+
+Bot hanya bisa mengakses **satu akun MT5**: akun yang sedang login di terminal MT5 laptop ini.
+Bot Telegram hanya melayani satu chat (`TELEGRAM_CHAT_ID`).

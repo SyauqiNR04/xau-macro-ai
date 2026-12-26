@@ -220,7 +220,7 @@ def fmt_daily(result: dict) -> str:
 
 
 HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
-        "Bot hanya memberi tahu; order dipasang manual di MT5 demo.\n"
+        "Order dipasang manual di MT5 demo, atau otomatis bila eksekusi otomatis dinyalakan (/auto).\n"
         "\n<b>Cek pasar</b>\n"
         "/status — sinyal aktif dan posisi hari ini\n"
         "/bias — arah tren dan zona terdekat\n"
@@ -231,6 +231,8 @@ HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
         "/exit HARGA sl|tp|time ID — posisi ditutup\n"
         "/skip ID — sinyal tidak diambil\n"
         "/jurnal — catatan terakhir · /rekap — hasil vs syarat lulus\n"
+        "\n<b>Eksekusi otomatis (khusus demo)</b>\n"
+        "/auto — status, saldo &amp; ukuran lot · /auto off — jeda · /auto on — lanjut · /stop — jeda\n"
         "\n<b>Evaluasi</b>\n"
         "/risiko — penilaian risiko vs hasil nyata\n"
         "/pelajaran — evaluasi trade terakhir\n"
