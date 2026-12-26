@@ -6,7 +6,7 @@ Periode: 21 Okt 2026 – 26 Des 2026. Untuk uji di akun demo, **bukan saran fina
 
 Proyek ini berawal dari repo riset untuk scanner support/resistance (SnR) XAUUSD. Sekarang ia sudah menjadi
 **sistem forward test yang berjalan 24/7**. Isinya: strategi yang dibekukan, bot Telegram, jurnal fill nyata,
-tim analis AI, dan manajer risiko mode bayangan. Forward test resmi dimulai **Senin, 28 Des 2026**.
+tim berisi 5 agent AI, dan manajer risiko mode bayangan. Forward test resmi dimulai **Senin, 28 Des 2026**.
 
 ## Kronologi
 
@@ -98,6 +98,32 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
   - hasil ini hanya petunjuk, bukan dasar filter
 - **PR #3** di-merge.
 
+### Tahap 7: Pelatih mingguan dan peneliti (tahap 2c)
+- **🏋 Pelatih mingguan** (`src/xau/coach.py` dan `src/xau/analysts.py`):
+  - setiap **Sabtu** bot mengirim rekap 7 hari yang dihitung kode: sinyal yang diambil, dilewati, dan belum dicatat; R nyata dibanding simulasi bot; slippage; verdict risiko; progres kriteria; hipotesis dari penulis jurnal
+  - pelatih menulis evaluasi dan satu fokus perbaikan proses, tanpa menilai strategi dari sampel kecil
+  - perintah `/mingguan`
+- **🔬 Peneliti**:
+  - setelah rekap Sabtu atau lewat `/riset`, peneliti mengusulkan maksimal 3 ide v4 beserta cara mengujinya **hanya di data development**
+  - ide disimpan ke `reports/research_backlog.jsonl` berstatus `usulan`; lihat dengan `/riset daftar`
+  - ide pertama: filter volatilitas untuk v3, yang punya bukti terkuat dari uji tahap 2b
+- Mode `--dry-run` sekarang menulis ke file `*.dryrun.*` terpisah, jadi jurnal asli tidak tersentuh.
+- **PR #5** di-merge. PR #4 berisi dokumen ini.
+
+## Susunan tim agent
+
+| Agent | Jenis | Tugas |
+|---|---|---|
+| 📊 Analis pasar | AI | Tren, volatilitas, dan jarak harga ke zona |
+| 📰 Analis news & makro | AI | Yield, real yield, dolar, dan jadwal rilis |
+| 📓 Penulis jurnal | AI | Evaluasi setiap trade dan hipotesisnya |
+| 🏋 Pelatih mingguan | AI | Rekap dan evaluasi proses setiap Sabtu |
+| 🔬 Peneliti | AI | Ide v4 untuk diuji di data development |
+| 🛡 Manajer risiko | Aturan (tanpa AI) | Verdict SETUJU, RAGU, atau TOLAK dalam mode bayangan |
+
+Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai combo 9router
+`analist-stabil` dan hanya memberi informasi.
+
 ## Perubahan dari awal sampai sekarang
 
 | Aspek | Awal | Sekarang |
@@ -106,20 +132,22 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 | Data | CSV manual | Update otomatis dari MT5, hanya candle yang sudah tutup |
 | News | Belum ada | Jadwal CPI, NFP, FOMC, PCE, GDP, PPI, dan lainnya, plus data makro FRED |
 | Eksekusi | Hanya backtest | Bot Telegram live 24/7 dengan jurnal fill nyata (demo) |
-| Analisa | Angka mentah | Tim analis AI berbahasa Indonesia dengan validasi angka |
+| Analisa | Angka mentah | 5 agent AI berbahasa Indonesia dengan validasi angka |
 | Risiko | Hanya SL dan TP | Manajer risiko bayangan yang dievaluasi terhadap hasil nyata |
-| Kode | Sekitar 20 commit riset | 3 PR di-merge, 54 file berubah (+6.438 / −868 baris), 49 tes lulus |
+| Riset | Manual | Pelatih mingguan dan peneliti dengan backlog riset v4 |
+| Kode | Sekitar 20 commit riset | 5 PR di-merge, 57 file berubah (+6.960 / −868 baris), 52 tes lulus |
 
 ## File penting
 - `frozen_strategies.yaml`: definisi strategi beku dan kriteria forward test.
 - `scripts/telegram_bot.py`, `scripts/run_bot.ps1`: bot dan launcher-nya.
-- `src/xau/journal.py`, `src/xau/analysts.py`, `src/xau/risk.py`, `src/xau/macro_context.py`, `src/xau/llm.py`: modul inti bot.
+- `src/xau/journal.py`, `src/xau/analysts.py`, `src/xau/risk.py`, `src/xau/coach.py`, `src/xau/macro_context.py`, `src/xau/llm.py`: modul inti bot.
 - `scripts/eval_risk_shadow.py`: uji faktor risiko di data development.
 - Laporan lokal yang tidak ikut di-commit, ada di `reports/`:
   - `forward_test_journal.csv`
   - `forward_test_signals.csv`
   - `risk_shadow.csv`
   - `agent_journal.jsonl`
+  - `research_backlog.jsonl`
   - `telegram_bot.log`
 
 ## Aturan yang tetap berlaku
@@ -133,13 +161,14 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
    - jalankan forward test
    - catat setiap sinyal dengan `/fill`, `/exit`, atau `/skip`
    - pastikan laptop tidak sleep, dan MT5 serta 9router tetap menyala
-   - periksa `/rekap` dan `/risiko` setiap minggu
+   - baca rekap pelatih setiap Sabtu, dan periksa `/rekap` serta `/risiko`
 2. **Setelah sekitar 2 minggu:**
    - evaluasi kualitas operasional: sinyal terlewat, slippage nyata, gangguan MT5 atau 9router
    - perbaiki bug infrastruktur saja, tanpa mengubah strategi
-3. **Setelah sekitar 4 minggu (tahap 2c):**
-   - pelatih mingguan merangkum jurnal dan pelajaran
-   - peneliti mengusulkan hipotesis v4 dan mengujinya hanya di data development
+3. **Setelah sekitar 4 minggu (riset v4):**
+   - pilih 1–2 ide terkuat dari backlog peneliti (`/riset daftar`)
+   - uji hanya di data development 2020–2024, dengan koreksi untuk banyaknya ide yang diuji
+   - ide yang lolos dibekukan sebagai kandidat v4, tetapi tidak menggantikan strategi yang sedang diuji
 4. **Minggu ke-12 atau setelah 60 trade:**
    - nilai forward test dengan kriteria beku
    - jika lulus, buka holdout satu kali
