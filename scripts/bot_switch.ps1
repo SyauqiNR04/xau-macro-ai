@@ -1,6 +1,7 @@
 ﻿# Saklar bot XAU: satu jendela kecil dengan status dan tombol ON / OFF.
 # Dibuka lewat shortcut "Saklar Bot XAU" di desktop (lihat docs/telegram-bot.md).
-#   ON  = aktifkan task "XAU Telegram Bot" (termasuk penjaga 5 menit) lalu jalankan bot
+#   ON  = buka 9router bila belum jalan (jendela diperkecil), aktifkan task "XAU Telegram Bot"
+#         (termasuk penjaga 5 menit) lalu jalankan bot
 #   OFF = nonaktifkan task (penjaga ikut berhenti) lalu hentikan bot
 param([switch]$On, [switch]$Off, [switch]$Status)
 $TaskName = 'XAU Telegram Bot'
@@ -21,7 +22,21 @@ function Get-BotState {
     return @{ Text = 'Bot MATI (tidak akan menyala sampai ditekan ON)'; On = $false }
 }
 
+function Test-RouterRunning {
+    @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -match '9router' }).Count -gt 0
+}
+
+function Start-Router {
+    # 9router (tim AI) dibuka di jendela cmd yang diperkecil; tutup jendela itu untuk mematikannya.
+    if (Test-RouterRunning) { return 'sudah jalan' }
+    $cmd = Join-Path $env:APPDATA 'npm\9router.cmd'
+    if (-not (Test-Path $cmd)) { return 'tidak ditemukan (buka manual)' }
+    Start-Process -FilePath 'cmd.exe' -ArgumentList '/k', "`"$cmd`" --no-browser --skip-update" -WindowStyle Minimized
+    return 'dibuka'
+}
+
 function Set-BotOn {
+    $script:RouterNote = Start-Router
     Enable-ScheduledTask -TaskName $TaskName | Out-Null
     Start-ScheduledTask -TaskName $TaskName
 }
@@ -32,7 +47,7 @@ function Set-BotOff {
     Get-BotProcess | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
-if ($On) { Set-BotOn; Start-Sleep 3; (Get-BotState).Text; return }
+if ($On) { Set-BotOn; Start-Sleep 3; (Get-BotState).Text + " · 9router: $script:RouterNote"; return }
 if ($Off) { Set-BotOff; Start-Sleep 2; (Get-BotState).Text; return }
 if ($Status) { (Get-BotState).Text; return }
 
@@ -76,12 +91,12 @@ $hint.Location = New-Object System.Drawing.Point(20, 142)
 $hint.Size = New-Object System.Drawing.Size(340, 22)
 $hint.ForeColor = [System.Drawing.Color]::Gray
 $hint.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
-$hint.Text = 'Setelah ON, bot mengirim cek kesiapan ke Telegram.'
+$hint.Text = 'ON juga membuka 9router. Bot lalu mengirim cek kesiapan ke Telegram.'
 $form.Controls.Add($hint)
 
 function Update-View {
     $s = Get-BotState
-    $label.Text = 'Status: ' + $s.Text
+    $label.Text = 'Status: ' + $s.Text + "`n9router: " + $(if (Test-RouterRunning) { 'berjalan' } else { 'tidak berjalan' })
     $label.ForeColor = if ($s.On) { [System.Drawing.Color]::FromArgb(26, 127, 55) } else { [System.Drawing.Color]::FromArgb(207, 34, 46) }
 }
 
