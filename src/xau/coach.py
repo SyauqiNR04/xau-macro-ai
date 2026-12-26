@@ -146,7 +146,8 @@ def research_facts(*, agent_records, dev_summary_rows, journal_rows, backlog) ->
     L.append(f"Forward test strategi utama sejauh ini: {c['closed']} trade selesai, expectancy "
              f"{_fmt(c['expectancy_R'], 3, unit='R')}. Sampel forward masih terlalu kecil untuk disimpulkan bila di bawah 30 trade.")
     if backlog:
-        L.append("Ide yang sudah ada di backlog (jangan diulang): " + " | ".join(b["title"] for b in backlog[-10:]))
+        L.append("Ide yang sudah ada di backlog beserta statusnya (jangan diulang; ide berstatus ditolak sudah diuji "
+                 "dan gagal): " + " | ".join(f"{b['title']} [{b.get('status', 'usulan')}]" for b in backlog[-10:]))
     return "\n".join(L)
 
 
@@ -162,6 +163,22 @@ class Backlog:
             return []
         with self._lock, open(self.path, encoding="utf-8") as f:
             return [json.loads(x) for x in f if x.strip()]
+
+    def set_status(self, match: str, status: str, note: str = "") -> int:
+        """Ubah status entri yang judulnya mengandung `match` (tanpa beda huruf besar/kecil). Return jumlah entri."""
+        items = self.read()
+        n = 0
+        for b in items:
+            if match.lower() in b["title"].lower():
+                b["status"] = status
+                if note:
+                    b["note"] = note
+                n += 1
+        if n:
+            with self._lock, open(self.path, "w", encoding="utf-8") as f:
+                for b in items:
+                    f.write(json.dumps(b, ensure_ascii=False) + "\n")
+        return n
 
     def add_from_text(self, text: str, logged_utc: str, model: str) -> list[dict]:
         """Ambil baris 'Ide: judul' dari tulisan peneliti dan simpan sebagai entri backlog berstatus 'usulan'."""

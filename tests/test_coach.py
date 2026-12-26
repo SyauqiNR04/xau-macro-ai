@@ -56,3 +56,13 @@ def test_research_facts_mentions_rules_and_backlog():
          "diff_vs_rest": "-0.194", "ci90_lo": "-0.349", "ci90_hi": "-0.039"}],
         journal_rows=[], backlog=[{"title": "Ide lama"}])
     assert "disegel" in f and "faktor volatile" in f and "Ide lama" in f
+
+
+def test_backlog_set_status(tmp_path):
+    b = coach.Backlog(tmp_path / "b.jsonl")
+    b.add_from_text("Ide: Filter volatilitas v3. Ide: Skor zona.", NOW, "m")
+    assert b.set_status("VOLATILITAS", "ditolak", "docs/v4-volatility-research.md") == 1
+    items = b.read()
+    assert items[0]["status"] == "ditolak" and items[0]["note"].endswith(".md") and items[1]["status"] == "usulan"
+    f = coach.research_facts(agent_records=[], dev_summary_rows=[], journal_rows=[], backlog=items)
+    assert "[ditolak]" in f
