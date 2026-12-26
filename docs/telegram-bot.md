@@ -235,7 +235,7 @@ Pengaturan `IgnoreNew` mencegah dua bot berjalan bersamaan; bila bot mati, pemic
 ## Saklar ON/OFF di desktop
 
 Shortcut **Saklar Bot XAU** di desktop membuka jendela kecil berisi status bot dan dua tombol:
-- **ON**: mengaktifkan task "XAU Telegram Bot" beserta penjaga 5 menit, lalu menjalankan bot. Bot langsung mengirim cek kesiapan ke Telegram.
+- **ON**: membuka 9router kalau belum berjalan (di jendela cmd yang diperkecil; tutup jendela itu untuk mematikannya), mengaktifkan task "XAU Telegram Bot" beserta penjaga 5 menit, lalu menjalankan bot. Bot langsung mengirim cek kesiapan ke Telegram. MT5 dibuka sendiri oleh bot saat mengambil data pertama.
 - **OFF**: menonaktifkan task, sehingga penjaga ikut berhenti dan bot tidak menyala saat login, lalu menghentikan bot.
 
 Pakai OFF saat laptop dinyalakan untuk keperluan lain. Skripnya `scripts/bot_switch.ps1`, yang juga bisa dijalankan dengan `-On`, `-Off`, atau `-Status`.
