@@ -1,0 +1,146 @@
+# Progress proyek xau-macro-ai
+
+Periode: 21 Okt 2026 – 26 Des 2026. Untuk uji di akun demo, **bukan saran finansial**. Bot tidak pernah membuka order.
+
+## Ringkasan singkat
+
+Proyek ini berawal dari repo riset untuk scanner support/resistance (SnR) XAUUSD. Sekarang ia sudah menjadi
+**sistem forward test yang berjalan 24/7**. Isinya: strategi yang dibekukan, bot Telegram, jurnal fill nyata,
+tim analis AI, dan manajer risiko mode bayangan. Forward test resmi dimulai **Senin, 28 Des 2026**.
+
+## Kronologi
+
+### Tahap 0: Fondasi riset (21–27 Okt)
+- Scanner SnR multi-timeframe, dengan perbaikan untuk zona yang tumpang tindih, candle yang belum tutup, dan zona waktu.
+- Mesin backtest yang ketat:
+  - validasi data dan spread
+  - audit lookahead
+  - sinyal yang dihitung kausal
+  - simulasi stop dan target yang tervektorisasi
+  - interval kepercayaan bootstrap
+- **Holdout disegel**: data 2025 ke atas tidak boleh dilihat sampai strategi lolos forward test.
+- Eksperimen awal filter makro (FRED) dan EMA pullback.
+- **PR #1**: cache SnR inkremental dengan SQLite ([incremental-snr.md](incremental-snr.md)).
+
+### Tahap 1: Strategi v2 dan v3 serta simulasi akun ([snr-v2.md](snr-v2.md))
+- **v2**: entry dengan stop-entry, SL struktural, biaya, filter sesi, dan news blackout.
+- **v3**: pencarian 864 kombinasi parameter, lalu walk-forward dan simulasi akun.
+- Data XAUUSD diperbarui langsung dari MT5 Exness.
+
+### Tahap 2: Mode scalping dan intraday, lalu pembekuan ([mtf-modes.md](mtf-modes.md))
+- Dua cara entry, keduanya dengan konfirmasi multi-timeframe: **scalping** dan **intraday**.
+- Strategi dibekukan sebagai `snr-v3-intraday-2026-12-22`:
+  - **v3 sebagai strategi utama** (hanya LONG)
+  - **intraday sebagai pembanding**
+- Kriteria forward test ditetapkan sebelum melihat hasil:
+  - **Durasi dan ukuran:** minimal 12 minggu dan minimal 60 trade.
+  - **Lulus:** expectancy di atas 0, median slippage paling besar 0.10, max drawdown paling besar 15R.
+  - **Berhenti lebih awal:** drawdown lebih dari 15R, atau median slippage lebih dari 0.20 setelah 30 trade.
+
+Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis karena ada bias multiple testing.
+
+| Strategi | Expectancy | Jumlah trade | Return akun (risiko 1%) | Max DD |
+|---|---|---|---|---|
+| v3 (utama) | +0.138R (walk-forward sekitar +0.09R) | 611 | +123% | −12.7% |
+| Intraday (pembanding) | +0.188R (CI mencakup 0) | 146 | +30% | −10.2% |
+
+### Tahap 3: Prasyarat forward test
+- Kalender FOMC 2026–2027 dan jadwal rilis CPI dari BLS.
+- Scanner live (`scripts/frozen_live_signal.py`) yang memakai fungsi yang sama persis dengan backtest.
+
+### Tahap 4: Bot Telegram ([telegram-bot.md](telegram-bot.md))
+- **Tahap 1**:
+  - update data MT5 inkremental, hanya untuk candle yang sudah tutup
+  - scan setiap candle M5
+  - notifikasi saat ada setup baru atau statusnya berubah
+  - ringkasan harian pukul 06:00 UTC
+  - perintah `/status`, `/bias`, `/news`
+- **Jurnal forward test**: `/fill`, `/exit`, `/skip`, `/jurnal`, `/rekap`. Jurnal mencatat slippage dan R nyata, lalu membandingkannya dengan kriteria lulus.
+- **Berjalan otomatis**:
+  - lewat Windows Task Scheduler (`scripts/run_bot.ps1`)
+  - menyala ulang sendiri kalau mati
+  - hanya satu instance
+  - log disimpan dalam UTF-8
+
+### Tahap 5: Tim analis AI (tahap 2a)
+- Tiga peran:
+  - **analis pasar**
+  - **analis news dan makro**, dengan data FRED: yield 10Y, real yield, breakeven, dan indeks dolar
+  - **penulis jurnal**, yang mengevaluasi setiap trade
+- Pengaman:
+  - semua fakta dihitung oleh kode
+  - kalimat yang memuat angka di luar fakta dibuang
+  - AI dilarang memberi saran entry
+  - AI berjalan di thread terpisah, jadi sinyal tidak pernah tertunda
+- Perintah `/analisa` dan `/pelajaran`.
+- Model diakses lewat 9router:
+  - 15 model sudah diuji
+  - combo **`analist-stabil`** memakai strategi fallback: gemini-3.5-flash-lite, lalu gemini-3.6-flash, gemini-3-flash-preview, dan nemotron-3.5-super-vl:free
+  - hasil uji: 12/12 panggilan berhasil, sekitar 5 detik, tanpa angka karangan
+- **PR #2** di-merge.
+
+### Tahap 6: Manajer risiko mode bayangan (tahap 2b)
+- Verdict 🟢 SETUJU, 🟡 RAGU, atau 🔴 TOLAK dari 9 faktor deterministik (`src/xau/risk.py`):
+  - rugi hari ini
+  - kalah beruntun
+  - volatilitas
+  - spread
+  - rilis berdampak tinggi selama masa tahan
+  - real yield dan dolar yang sama-sama naik
+  - posisi yang bisa tertahan sampai akhir pekan
+  - posisi terbuka
+  - drawdown forward test
+- Verdict **hanya dicatat** (`reports/risk_shadow.csv`) dan tidak memblokir sinyal. `/risiko` membandingkan verdict dengan R nyata.
+- Uji di data development:
+  - v3: SETUJU +0.24R, RAGU +0.09R, TOLAK +0.07R
+  - faktor "volatil" −0.19R dibanding trade lain (CI 90% −0.35 s/d −0.04)
+  - intraday: tidak ada perbedaan yang jelas
+  - hasil ini hanya petunjuk, bukan dasar filter
+- **PR #3** di-merge.
+
+## Perubahan dari awal sampai sekarang
+
+| Aspek | Awal | Sekarang |
+|---|---|---|
+| Strategi | Scanner SnR dan backtest | v3 dan intraday **dibekukan** dengan kriteria lulus yang jelas |
+| Data | CSV manual | Update otomatis dari MT5, hanya candle yang sudah tutup |
+| News | Belum ada | Jadwal CPI, NFP, FOMC, PCE, GDP, PPI, dan lainnya, plus data makro FRED |
+| Eksekusi | Hanya backtest | Bot Telegram live 24/7 dengan jurnal fill nyata (demo) |
+| Analisa | Angka mentah | Tim analis AI berbahasa Indonesia dengan validasi angka |
+| Risiko | Hanya SL dan TP | Manajer risiko bayangan yang dievaluasi terhadap hasil nyata |
+| Kode | Sekitar 20 commit riset | 3 PR di-merge, 54 file berubah (+6.438 / −868 baris), 49 tes lulus |
+
+## File penting
+- `frozen_strategies.yaml`: definisi strategi beku dan kriteria forward test.
+- `scripts/telegram_bot.py`, `scripts/run_bot.ps1`: bot dan launcher-nya.
+- `src/xau/journal.py`, `src/xau/analysts.py`, `src/xau/risk.py`, `src/xau/macro_context.py`, `src/xau/llm.py`: modul inti bot.
+- `scripts/eval_risk_shadow.py`: uji faktor risiko di data development.
+- Laporan lokal yang tidak ikut di-commit, ada di `reports/`:
+  - `forward_test_journal.csv`
+  - `forward_test_signals.csv`
+  - `risk_shadow.csv`
+  - `agent_journal.jsonl`
+  - `telegram_bot.log`
+
+## Aturan yang tetap berlaku
+- Strategi beku **tidak diubah** selama forward test berjalan.
+- Sinyal TOLAK tetap diambil supaya hasil uji jujur.
+- Holdout 2025 ke atas tetap disegel.
+- Kredensial (`.env`), data, dan `reports/` tidak pernah di-commit.
+
+## Langkah selanjutnya
+1. **Minggu 1–2 (mulai 28 Des):**
+   - jalankan forward test
+   - catat setiap sinyal dengan `/fill`, `/exit`, atau `/skip`
+   - pastikan laptop tidak sleep, dan MT5 serta 9router tetap menyala
+   - periksa `/rekap` dan `/risiko` setiap minggu
+2. **Setelah sekitar 2 minggu:**
+   - evaluasi kualitas operasional: sinyal terlewat, slippage nyata, gangguan MT5 atau 9router
+   - perbaiki bug infrastruktur saja, tanpa mengubah strategi
+3. **Setelah sekitar 4 minggu (tahap 2c):**
+   - pelatih mingguan merangkum jurnal dan pelajaran
+   - peneliti mengusulkan hipotesis v4 dan mengujinya hanya di data development
+4. **Minggu ke-12 atau setelah 60 trade:**
+   - nilai forward test dengan kriteria beku
+   - jika lulus, buka holdout satu kali
+   - setelah itu baru putuskan langkah lanjut: akun demo yang lebih besar atau v4
