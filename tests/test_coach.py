@@ -66,3 +66,12 @@ def test_backlog_set_status(tmp_path):
     assert items[0]["status"] == "ditolak" and items[0]["note"].endswith(".md") and items[1]["status"] == "usulan"
     f = coach.research_facts(agent_records=[], dev_summary_rows=[], journal_rows=[], backlog=items)
     assert "[ditolak]" in f
+
+
+def test_backlog_skips_reworded_duplicates(tmp_path):
+    b = coach.Backlog(tmp_path / "b.jsonl")
+    b.add_from_text("Ide: Filter volatilitas v3 reference.", NOW, "m")
+    new = b.add_from_text("Ide: Filter volatile v3 reference. Ide: Filter macro headwind v3 reference.", NOW, "m")
+    assert [x["title"] for x in new] == ["Filter macro headwind v3 reference"]
+    assert coach.similar("Filter spread wide intraday", "Filter spread_wide v3_reference")
+    assert not coach.similar("Filter spread wide", "Skor zona minimal 4")

@@ -40,7 +40,10 @@ ROLES = {
                  "maksimal 8 kata yang diakhiri titik, lalu kalimat terpisah 'Cara uji: ...' berisi cara mengujinya HANYA di data development 2020-2024 dan apa yang "
                  "dianggap bukti (misalnya selisih R dengan interval kepercayaan tidak mencakup nol). Utamakan ide "
                  "dengan bukti terkuat; sebut bila bukti lemah atau sampel kecil. Ingatkan bahwa banyak ide yang diuji "
-                 "menaikkan risiko kebetulan. Jangan menyarankan perubahan pada strategi beku yang sedang diuji. "
+                 "menaikkan risiko kebetulan. Selisih positif berarti trade bertanda itu justru LEBIH BAIK, jadi jangan "
+                 "diusulkan sebagai filter. Jangan mengulang ide berstatus ditolak atau tidak layak, walau dengan nama lain. "
+                 "Bila tidak ada ide dengan bukti cukup, katakan terus terang. "
+                 "Jangan menyarankan perubahan pada strategi beku yang sedang diuji. "
                  + COMMON),
 }
 
