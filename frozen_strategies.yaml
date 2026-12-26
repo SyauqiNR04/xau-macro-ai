@@ -1,0 +1,77 @@
+# Strategi yang DIBEKUKAN untuk forward test demo dan uji holdout satu kali.
+# Jangan ubah parameter di file ini maupun di src/xau/modes.py tanpa membekukan versi baru
+# (frozen_id baru + tanggal + alasan). tests/test_frozen.py gagal bila kode menyimpang dari file ini.
+
+frozen_id: snr-v3-intraday-2026-12-22
+frozen_at: "2026-12-22"
+decided_from: "development 2020-2024 saja; holdout >= 2025-01-01 belum pernah disimulasikan"
+data_source: "MT5 Exness XAUUSDm M5/M15/H1/H4 (development identik dengan snapshot 2026-10-27)"
+
+strategies:
+  primary:
+    mode: v3_reference          # nama di src/xau/modes.py::MODES
+    role: strategi utama
+    params:
+      long_only: true
+      session_utc: [12, 17]
+      confirm_bars: 5
+      target_r: 1.5
+      max_hold_bars: 48
+      max_cost_to_risk: 0.20
+      struct_buffer_m15_atr: 0.5
+      news: true
+      fomc: true
+    daily_limits: none
+    force_close_utc: none
+    development_expected:        # slippage 0.10/sisi
+      trades: 611
+      expectancy_R: 0.138
+      walkforward_oos_expectancy_R: 0.091   # estimasi jujur (v3 dipilih dari 864 konfigurasi)
+  secondary:
+    mode: intraday
+    role: pembanding (mode intraday multi timeframe H4 -> H1 -> M15 -> M5)
+    params:
+      long_only: true
+      session_utc: [12, 17]
+      confirm_bars: 5
+      target_r: 2.0
+      max_hold_bars: 96
+      max_cost_to_risk: 0.20
+      struct_buffer_m15_atr: 0.5
+      news: true
+      fomc: true
+      mtf: [h4_close_above_ema50, zone_has_h1_pivot, m15_close_above_ema20]
+      room_min_r: 1.5
+    daily_limits: {max_trades_day: 2, daily_loss_r: 2.0}
+    force_close_utc: [20, 0]
+    development_expected:
+      trades: 146
+      expectancy_R: 0.188
+
+not_selected:
+  scalping: "rapuh terhadap biaya (negatif pada slippage 0.20); dievaluasi ulang hanya jika slippage demo <= 0.10"
+
+# Wajib dipenuhi SEBELUM forward test dimulai (selesai 2026-12-22)
+prerequisites:
+  - done: "Kalender FOMC 2026-2027 ditambahkan dari federalreserve.gov (2027 tentatif; cek ulang tiap kuartal)"
+  - done: "Jadwal CPI s.d. 2027-12-10 dari bls.gov/schedule via scripts/update_cpi_schedule.py"
+  - done: "Pemindai live scripts/frozen_live_signal.py memakai mode beku (menggantikan snr_v2_live_signal.py)"
+  - note: "Blackout news hanya CPI, perkiraan NFP, dan FOMC. Menambah news lain = versi beku baru + uji ulang development"
+
+forward_test:
+  account: demo
+  min_duration_weeks: 12
+  min_trades_primary: 60
+  record_per_trade: [signal_time, order_price, fill_price, fill_time, spread_at_fill, exit_price, exit_reason]
+  pass_criteria:                     # ditetapkan sekarang, sebelum melihat hasil
+    - "expectancy primary > 0R setelah biaya nyata"
+    - "median slippage nyata <= 0.10 USD per sisi"
+    - "max drawdown <= 15R"
+  stop_early_if:
+    - "drawdown > 15R"
+    - "median slippage > 0.20 USD setelah 30 trade"
+
+holdout:
+  start: "2025-01-01"
+  unseal: "satu kali, setelah forward test lulus; tanpa optimasi ulang sesudahnya"
+  pass_criteria: "expectancy primary > 0R pada slippage 0.10 dan > -0.05R pada slippage 0.20"
