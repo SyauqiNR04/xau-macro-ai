@@ -110,6 +110,15 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 - Mode `--dry-run` sekarang menulis ke file `*.dryrun.*` terpisah, jadi jurnal asli tidak tersentuh.
 - **PR #5** di-merge. PR #4 berisi dokumen ini.
 
+### Tahap 8: Riset v4 pertama, filter volatilitas ([v4-volatility-research.md](v4-volatility-research.md))
+- Protokol di-commit **sebelum** hasil dilihat, dengan 7 varian:
+  - pemilihan hanya dari 2020–2022
+  - validasi di 2023–2024
+  - 4 syarat lulus
+- Hasil: varian terpilih (A2.5) turun dari +0.204R di 2020–2022 menjadi +0.041R di 2023–2024, sedangkan baseline +0.121R.
+  Keempat syarat gagal, jadi ide ini **DITOLAK** dan ditandai `ditolak` di backlog.
+- Strategi beku tidak berubah. Faktor volatil tetap dipantau oleh manajer risiko dalam mode bayangan selama forward test.
+
 ## Susunan tim agent
 
 | Agent | Jenis | Tugas |

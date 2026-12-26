@@ -1,6 +1,6 @@
 # Riset v4: filter volatilitas untuk v3
 
-Status: **protokol ditetapkan sebelum hasil dilihat** (26 Des 2026). Bagian hasil ditambahkan setelah skrip dijalankan.
+Status: **selesai — DITOLAK** (26 Des 2026). Protokol ditetapkan dan di-commit sebelum hasil dilihat; bagian hasil ditambahkan sesudahnya.
 
 ## Latar belakang
 Ide ini datang dari diagnostik manajer risiko di tahap 2b (`scripts/eval_risk_shadow.py`). Pada v3, trade
@@ -37,3 +37,36 @@ Bukti yang bersih hanya bisa datang dari forward test tersendiri.
   - 2023–2024 sudah pernah dilihat saat ide ditemukan, jadi validasi ini tidak sepenuhnya out-of-sample
   - 7 varian diuji sekaligus
   - kedua hal ini ikut ditulis di kesimpulan
+
+## Hasil (dijalankan 26 Des 2026, setelah protokol di-commit pada `5bc5fab`)
+Skrip: `python .\scripts\research_v4_volatility.py`. Laporan: `reports/v4_volatility_variants.csv`,
+`reports/v4_volatility_annual.csv`, `reports/v4_volatility_verdict.json`.
+
+Baseline cocok dengan strategi beku: 611 trade, expectancy +0.138R (slippage 0.10).
+
+| Varian | 2020–2022: trade | 2020–2022: exp. R | 2023–2024: trade | 2023–2024: exp. R | 2023–2024: net R |
+|---|---|---|---|---|---|
+| BASE | 350 | +0.151 | 261 | +0.121 | +31.6 |
+| A1.5 | 65 | +0.607 | 38 | +0.246 | +9.3 |
+| A2.0 | 184 | +0.302 | 115 | +0.107 | +12.3 |
+| A2.5 | 261 | +0.204 | 174 | +0.041 | +7.1 |
+| B1.5 | 324 | +0.162 | 242 | +0.112 | +27.0 |
+| B1.8 | 335 | +0.164 | 257 | +0.112 | +28.8 |
+| B2.2 | 345 | +0.147 | 260 | +0.116 | +30.1 |
+| AB | 183 | +0.298 | 115 | +0.107 | +12.3 |
+
+- **Pemilihan (2020–2022):** varian yang memenuhi syarat adalah A2.5, B1.5, dan B1.8. A1.5, A2.0, dan AB gugur
+  karena menyisakan kurang dari 60% trade. Varian terpilih adalah **A2.5**, dengan expectancy +0.204R dibanding baseline +0.151R.
+- **Validasi (2023–2024):** A2.5 hanya +0.041R dibanding baseline +0.121R (selisih −0.080R), dan net R turun 24.4R.
+  Pada slippage 0.20 juga lebih buruk (−0.095R). Hanya 2 dari 5 tahun yang ≥ baseline. **Keempat syarat gagal.**
+
+## Kesimpulan: **DITOLAK**
+- Filter volatilitas tidak lolos protokol. Ide ini ditandai `ditolak` di backlog riset.
+- Pola yang terlihat: semua varian A (rentang harian) tampak sangat bagus di 2020–2022, tetapi keunggulannya
+  hampir hilang di 2023–2024. Ini tanda klasik efek yang tidak stabil antar periode atau sekadar kebetulan,
+  bukan sinyal yang bisa diandalkan.
+- Varian B (ATR H1 terhadap median) hampir tidak mengubah apa pun.
+- Sesuai protokol, tidak ada "penyelamatan" setelah hasil terlihat, misalnya memilih A1.5 atau mengganti periode.
+  Kalau ingin menguji lagi, perlu hipotesis baru dengan protokol baru, dan sebaiknya memakai data forward.
+- Strategi beku dan manajer risiko tidak berubah. Faktor *volatil* tetap dicatat dalam mode bayangan,
+  jadi forward test akan menunjukkan apakah faktor ini punya arti di data yang benar-benar baru.
