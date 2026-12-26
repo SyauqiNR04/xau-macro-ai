@@ -20,6 +20,35 @@ Aturannya sama persis dengan backtest, karena bot memanggil `scripts/frozen_live
 
 Perintah bot (hanya dilayani dari `TELEGRAM_CHAT_ID`): `/status`, `/bias`, `/news`, `/help`.
 
+## Jurnal forward test (fill nyata dari akun demo)
+Setiap notifikasi setup MENUNGGU/TERPICU membawa ID, misalnya **#3**. Catat eksekusi nyata Anda:
+
+| Perintah | Arti |
+|---|---|
+| `/fill 3585.6 3` | entry di demo pada 3585.6 untuk sinyal #3 (ID boleh dihilangkan bila hanya satu sinyal terbuka). Opsional spread: `/fill 3585.6 3 0.20` |
+| `/exit 3596.1 tp 3` | posisi #3 ditutup di 3596.1 karena TP (`sl`, `tp`, `time`, `manual`) |
+| `/skip 3 sedang sibuk` | sinyal #3 tidak diambil |
+| `/jurnal` | 8 catatan terakhir |
+| `/rekap` | expectancy, drawdown, median slippage, jumlah trade dan durasi dibanding kriteria lulus |
+
+Slippage dihitung terhadap harga rencana (positif = lebih buruk): entry terhadap harga trigger, exit SL/TP terhadap level SL/TP.
+R nyata = (exit − fill) × arah ÷ risiko rencana. Data tersimpan di `reports/forward_test_journal.csv`.
+`/rekap` juga menampilkan hasil simulasi bot pada periode yang sama sebagai pembanding.
+
+## Menyala otomatis (Task Scheduler)
+Task **XAU Telegram Bot** menjalankan `scripts/run_bot.ps1` saat Anda login ke Windows. Skrip ini menyalakan ulang bot
+60 detik setelah berhenti atau crash. Log ada di `reports/telegram_bot.log`. Hanya satu bot yang bisa berjalan
+(`reports/telegram_bot.lock`), jadi jangan jalankan `telegram_bot.py` manual saat task aktif.
+
+```powershell
+Get-ScheduledTask -TaskName "XAU Telegram Bot"            # cek status
+Stop-ScheduledTask -TaskName "XAU Telegram Bot"           # hentikan sementara
+Start-ScheduledTask -TaskName "XAU Telegram Bot"          # nyalakan lagi
+Unregister-ScheduledTask -TaskName "XAU Telegram Bot"     # hapus task
+```
+Bila menghentikan task, proses python bot bisa tetap hidup; hentikan juga lewat Task Manager (python.exe dengan `telegram_bot.py`).
+Komputer tidak boleh tidur (sleep) selama jam pasar, dan MT5 harus tetap login.
+
 ## Setup
 1. Di Telegram, buka **@BotFather**, kirim `/newbot`, lalu salin token ke `.env` sebagai `TELEGRAM_BOT_TOKEN=...`.
 2. Kirim pesan apa saja ke bot Anda, lalu jalankan:

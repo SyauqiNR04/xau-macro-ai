@@ -140,6 +140,12 @@ HELP = ("<b>Bot sinyal XAUUSD (strategi beku, uji demo)</b>\n"
         "/status — setup aktif, posisi, batas harian\n"
         "/bias — arah tren H4/H1/M15 dan zona terdekat\n"
         "/news — CPI/NFP/FOMC yang dipakai filter\n"
+        "\n<b>Jurnal demo</b>\n"
+        "/fill HARGA [ID] [SPREAD] — catat fill nyata\n"
+        "/exit HARGA [sl|tp|time|manual] [ID] — catat exit nyata\n"
+        "/skip [ID] [alasan] — sinyal tidak diambil\n"
+        "/jurnal — 8 catatan terakhir\n"
+        "/rekap — hasil forward test vs kriteria lulus\n"
         "/help — bantuan\n"
         "Bot tidak membuka order. Entry dilakukan manual di akun demo.")
 
