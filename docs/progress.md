@@ -1,12 +1,13 @@
 # Progress proyek xau-macro-ai
 
-Periode: 21 Okt 2026 – 26 Des 2026. Untuk uji di akun demo, **bukan saran finansial**. Bot tidak pernah membuka order.
+Periode: 21 Okt 2026 – 26 Des 2026. Untuk uji di akun demo, **bukan saran finansial**. Bot hanya membuka order di **akun demo**, dan hanya bila eksekusi otomatis dinyalakan sendiri oleh pengguna.
 
 ## Ringkasan singkat
 
 Proyek ini berawal dari repo riset untuk scanner support/resistance (SnR) XAUUSD. Sekarang ia sudah menjadi
 **sistem forward test yang berjalan 24/7**. Isinya: strategi yang dibekukan, bot Telegram, jurnal fill nyata,
-tim berisi 5 agent AI, dan manajer risiko mode bayangan. Forward test resmi dimulai **Senin, 28 Des 2026**.
+tim berisi 5 agent AI, manajer risiko mode bayangan, **eksekusi otomatis khusus akun demo** dengan lot yang
+mengikuti saldo, dan akses terbatas untuk akun Telegram lain. Forward test resmi dimulai **Senin, 28 Des 2026**.
 
 ## Kronologi
 
@@ -119,6 +120,45 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
   Keempat syarat gagal, jadi ide ini **DITOLAK** dan ditandai `ditolak` di backlog.
 - Strategi beku tidak berubah. Faktor volatil tetap dipantau oleh manajer risiko dalam mode bayangan selama forward test.
 
+- **PR #7** di-merge.
+
+### Tahap 9: Backlog riset tanpa ide ganda
+- Peneliti sempat mengusulkan ulang ide yang sudah ditolak dengan judul berbeda, ditambah dua ide yang lemah atau terbalik arahnya.
+- Backlog sekarang menolak ide yang mirip dengan ide yang sudah ada (perbandingan kata dasar).
+  Prompt peneliti juga diperketat: selisih positif bukan alasan membuat filter, ide yang sudah ditolak tidak boleh diulang,
+  dan peneliti harus terus terang bila tidak ada ide dengan bukti cukup.
+- Sisa diagnosa di data development sudah habis, jadi ide berikutnya ditunggu dari hipotesis forward test.
+- **PR #8** di-merge.
+
+### Tahap 10: Pesan bot yang mudah dipahami dan harga live
+- Semua balasan bot ditulis ulang dalam bahasa sehari-hari dengan jam WIB. Contohnya "SINYAL BELI — tunggu harga",
+  langkah di MT5 (BUY STOP, SL, TP), dan label risiko 🟢 AMAN, 🟡 HATI-HATI, 🔴 BERISIKO.
+  Bantuan `/help` dikelompokkan dan menjelaskan arti R. **PR #9** di-merge.
+- Perbaikan bug yang ditemukan pengguna: saat pasar tutup, candle terakhir tidak pernah dianggap tutup,
+  sehingga `/analisa` memakai harga lama (3638.638, padahal harga penutupan 3636.788).
+  Sekarang candle dianggap tutup bila jam dinding sudah lewat, dan `/status` serta tim AI menampilkan harga bid live dari MT5. **PR #10** di-merge.
+
+### Tahap 11: Eksekusi otomatis demo dan akses akun lain ([telegram-bot.md](telegram-bot.md))
+- **Eksekusi otomatis** (`src/xau/executor.py`), supaya tidak ada sinyal yang terlewat selama forward test:
+  - bot memasang BUY STOP dengan SL dan TP persis dari sinyal strategi beku
+  - **lot dihitung ulang dari saldo setiap order**: risiko 1% saldo ÷ (jarak SL × 100 oz), dibulatkan ke 0,01 lot terdekat,
+    dengan batas 2%. Lot ikut naik saat saldo naik (compounding) dan turun saat saldo turun
+  - order dihapus saat sinyal batal atau kedaluwarsa (juga diberi waktu kedaluwarsa di broker);
+    posisi ditutup saat batas waktu tahan habis (v3: 4 jam) atau jam tutup paksa intraday
+  - harga terisi, harga keluar, slippage, dan R dicatat otomatis ke jurnal dari riwayat transaksi MT5
+  - pengaman: hanya akun demo, saklar `AUTO_TRADE=1` dan tombol Algo Trading dinyalakan pengguna sendiri,
+    satu order per strategi, magic number per strategi, dan `/auto off` atau `/stop` untuk menjeda
+  - di data backtest (jarak SL median 3,7 USD/oz), saldo $1.000 menghasilkan risiko rata-rata 1,0% per trade
+    (0,67–1,53%) tanpa sinyal yang dilewati
+- **Akses akun lain lewat chat pribadi**:
+  - akun yang belum terdaftar memicu notifikasi 👤 permintaan akses ke admin; admin membalas `/izinkan ID`
+  - akun yang diizinkan hanya bisa `/status`, `/bias`, `/news`, dan `/analisa` (maksimal 1x per 10 menit),
+    dan `/help` mereka hanya menampilkan perintah itu
+  - balasan hanya masuk ke chat mereka sendiri; sinyal, jurnal, dan saldo tidak terlihat
+  - `/pengguna` menampilkan daftar akun, `/cabut ID` mencabut akses. Mode grup tersedia sebagai opsi
+- Diuji dengan broker MT5 palsu dan pemeriksaan `order_check` di MT5 tanpa mengirim order. Pengguna sudah menyalakan
+  `AUTO_TRADE=1` dan Algo Trading, dan akses akun teman sudah dicoba. **PR #11** di-merge.
+
 ## Susunan tim agent
 
 | Agent | Jenis | Tugas |
@@ -129,9 +169,10 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 | 🏋 Pelatih mingguan | AI | Rekap dan evaluasi proses setiap Sabtu |
 | 🔬 Peneliti | AI | Ide v4 untuk diuji di data development |
 | 🛡 Manajer risiko | Aturan (tanpa AI) | Verdict SETUJU, RAGU, atau TOLAK dalam mode bayangan |
+| 🤖 Eksekutor | Aturan (tanpa AI) | Memasang, membatalkan, dan menutup order di akun demo, lalu mencatat hasilnya |
 
 Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai combo 9router
-`analist-stabil` dan hanya memberi informasi.
+`analist-stabil` dan hanya memberi informasi. Eksekutor tidak memakai AI: ia hanya menjalankan sinyal strategi beku apa adanya.
 
 ## Perubahan dari awal sampai sekarang
 
@@ -140,16 +181,21 @@ Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai
 | Strategi | Scanner SnR dan backtest | v3 dan intraday **dibekukan** dengan kriteria lulus yang jelas |
 | Data | CSV manual | Update otomatis dari MT5, hanya candle yang sudah tutup |
 | News | Belum ada | Jadwal CPI, NFP, FOMC, PCE, GDP, PPI, dan lainnya, plus data makro FRED |
-| Eksekusi | Hanya backtest | Bot Telegram live 24/7 dengan jurnal fill nyata (demo) |
+| Eksekusi | Hanya backtest | Bot Telegram live 24/7 yang memasang order sendiri di akun demo, dengan jurnal otomatis dari MT5 |
+| Ukuran lot | Tetap di simulasi | Dihitung dari saldo setiap order (risiko 1%), sehingga hasilnya compounding |
+| Akses | Hanya pemilik | Pemilik (admin) dan akun lain yang diizinkan, dengan perintah terbatas |
 | Analisa | Angka mentah | 5 agent AI berbahasa Indonesia dengan validasi angka |
 | Risiko | Hanya SL dan TP | Manajer risiko bayangan yang dievaluasi terhadap hasil nyata |
 | Riset | Manual | Pelatih mingguan dan peneliti dengan backlog riset v4 |
-| Kode | Sekitar 20 commit riset | 5 PR di-merge, 57 file berubah (+6.960 / −868 baris), 52 tes lulus |
+| Pesan bot | Teknis | Bahasa sehari-hari dengan jam WIB dan harga live MT5 |
+| Kode | Sekitar 20 commit riset | 11 PR di-merge (+6.820 / −190 baris), 71 tes lulus |
 
 ## File penting
 - `frozen_strategies.yaml`: definisi strategi beku dan kriteria forward test.
 - `scripts/telegram_bot.py`, `scripts/run_bot.ps1`: bot dan launcher-nya.
 - `src/xau/journal.py`, `src/xau/analysts.py`, `src/xau/risk.py`, `src/xau/coach.py`, `src/xau/macro_context.py`, `src/xau/llm.py`: modul inti bot.
+- `src/xau/executor.py`: eksekusi otomatis demo dan perhitungan lot.
+- `scripts/research_v4_volatility.py`: riset v4 filter volatilitas.
 - `scripts/eval_risk_shadow.py`: uji faktor risiko di data development.
 - Laporan lokal yang tidak ikut di-commit, ada di `reports/`:
   - `forward_test_journal.csv`
@@ -164,15 +210,17 @@ Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai
 - Sinyal TOLAK tetap diambil supaya hasil uji jujur.
 - Holdout 2025 ke atas tetap disegel.
 - Kredensial (`.env`), data, dan `reports/` tidak pernah di-commit.
+- Eksekusi otomatis hanya untuk akun demo. Saklar `AUTO_TRADE` dan tombol Algo Trading hanya dinyalakan oleh pengguna sendiri.
 
 ## Langkah selanjutnya
 1. **Minggu 1–2 (mulai 28 Des):**
    - jalankan forward test
-   - catat setiap sinyal dengan `/fill`, `/exit`, atau `/skip`
-   - pastikan laptop tidak sleep, dan MT5 serta 9router tetap menyala
+   - bot memasang dan mencatat order sendiri; `/fill`, `/exit`, dan `/skip` hanya dipakai bila eksekusi otomatis dijeda
+   - pastikan laptop menyala dan tersambung ke charger, MT5 login dengan Algo Trading hijau, dan 9router tetap berjalan
+   - cek `/auto` sesekali untuk melihat saldo dan order aktif
    - baca rekap pelatih setiap Sabtu, dan periksa `/rekap` serta `/risiko`
 2. **Setelah sekitar 2 minggu:**
-   - evaluasi kualitas operasional: sinyal terlewat, slippage nyata, gangguan MT5 atau 9router
+   - evaluasi kualitas operasional: order yang gagal atau terlewat, slippage nyata, gangguan MT5 atau 9router
    - perbaiki bug infrastruktur saja, tanpa mengubah strategi
 3. **Setelah sekitar 4 minggu (riset v4):**
    - pilih 1–2 ide terkuat dari backlog peneliti (`/riset daftar`)
