@@ -231,3 +231,13 @@ Bot tidak bisa mengirim pesan bila laptop mati, tidur, atau tidak tersambung int
 
 **Penjaga:** task "XAU Telegram Bot" di Task Scheduler punya pemicu tambahan setiap 5 menit, selain pemicu saat login.
 Pengaturan `IgnoreNew` mencegah dua bot berjalan bersamaan; bila bot mati, pemicu berikutnya menyalakannya lagi dalam paling lama 5 menit.
+
+## Saklar ON/OFF di desktop
+
+Shortcut **Saklar Bot XAU** di desktop membuka jendela kecil berisi status bot dan dua tombol:
+- **ON**: mengaktifkan task "XAU Telegram Bot" beserta penjaga 5 menit, lalu menjalankan bot. Bot langsung mengirim cek kesiapan ke Telegram.
+- **OFF**: menonaktifkan task, sehingga penjaga ikut berhenti dan bot tidak menyala saat login, lalu menghentikan bot.
+
+Pakai OFF saat laptop dinyalakan untuk keperluan lain. Skripnya `scripts/bot_switch.ps1`, yang juga bisa dijalankan dengan `-On`, `-Off`, atau `-Status`.
+Untuk membuat ulang shortcut, buat shortcut ke:
+`powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "<repo>\scripts\bot_switch.ps1"`.
