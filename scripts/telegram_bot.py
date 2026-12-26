@@ -149,6 +149,10 @@ class Bot:
     def team_facts(self, setup: dict | None = None) -> tuple[str, str]:
         """Fakta dihitung di thread utama (CSV tidak sedang ditulis), LLM jalan di worker."""
         market = mc.market_facts(ROOT / "data" / "raw", "xauusdm", self.result)
+        tick = self.info.get("tick") or {}
+        if tick.get("bid") is not None:
+            market["live_bid"], market["live_time_utc"] = round(tick["bid"], 3), tick["time_utc"]
+            market["market_closed"] = now_utc() - pd.Timestamp(tick["time_utc"]) > pd.Timedelta(minutes=15)
         macro = mc.fred_macro(MACRO_CACHE, str(now_utc().date()))
         cal = self.calendar(48)
         return (mc.facts_text(market=market, setup=setup),
@@ -300,6 +304,8 @@ class Bot:
             try:
                 added = update_raw(ROOT / "data" / "raw")
                 self.info["last_update"] = f"OK {added}"
+                self.info["tick"] = {"time_utc": added.get("tick_time_utc"), "bid": added.get("bid"),
+                                     "ask": added.get("ask")}
             except Exception as e:  # MT5 tertutup / belum login: tetap pindai data yang ada
                 self.info["last_update"] = f"GAGAL: {e}"
                 self.warn_once(f"Data dari MT5 tidak bisa diambil ({e}). Pastikan MT5 terbuka dan sudah login ke akun demo.")

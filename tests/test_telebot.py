@@ -108,6 +108,20 @@ def test_closed_new_bars_drops_forming_and_old():
     assert list(got["time"].dt.strftime("%H:%M")) == ["12:05", "12:10"]
 
 
+def test_final_bar_kept_when_market_closed():
+    t0 = pd.Timestamp("2026-12-24 18:30", tz="UTC")
+    rates = pd.DataFrame({"time": [int((t0 + pd.Timedelta(minutes=5 * k)).timestamp()) for k in range(3)],
+                          "open": 1.0})
+    tick = pd.Timestamp("2026-12-24 18:44:59", tz="UTC")  # tick terakhir sebelum libur
+    got = closed_new_bars(rates, t0, 5, tick)
+    assert list(got["time"].dt.strftime("%H:%M")) == ["18:30", "18:35"]  # tanpa jam dunia: 18:40 hilang
+    got = closed_new_bars(rates, t0, 5, tick, wall_now=pd.Timestamp("2026-12-26 12:00", tz="UTC"))
+    assert list(got["time"].dt.strftime("%H:%M")) == ["18:30", "18:35", "18:40"]
+    # pasar buka: jam dunia baru 1 menit lewat akhir bar -> bar 18:40 belum dianggap tutup
+    got = closed_new_bars(rates, t0, 5, tick, wall_now=pd.Timestamp("2026-12-24 18:46", tz="UTC"))
+    assert list(got["time"].dt.strftime("%H:%M")) == ["18:30", "18:35"]
+
+
 def test_tail_reads_last_line_and_offset(tmp_path):
     p = tmp_path / "x.csv"
     p.write_bytes(b"time,open\r\n2026-12-22 12:00:00+00:00,1\r\n2026-12-22 12:05:00+00:00,2\r\n")
