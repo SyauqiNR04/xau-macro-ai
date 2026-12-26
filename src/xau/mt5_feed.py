@@ -33,8 +33,14 @@ def last_time_in_csv(path: Path) -> pd.Timestamp:
     return _tail(path)[0]
 
 
-def closed_new_bars(rates: pd.DataFrame, after: pd.Timestamp, tf_minutes: int, now: pd.Timestamp) -> pd.DataFrame:
-    """Pilih bar dengan waktu >= ``after`` yang sudah tutup pada ``now`` (jam server/tick).
+def closed_new_bars(rates: pd.DataFrame, after: pd.Timestamp, tf_minutes: int, now: pd.Timestamp,
+                    wall_now: pd.Timestamp | None = None, grace_min: float = 2.0) -> pd.DataFrame:
+    """Pilih bar dengan waktu >= ``after`` yang sudah tutup.
+
+    Bar dianggap tutup bila jam tick terakhir (``now``) sudah melewati akhir bar, ATAU jam dunia nyata
+    (``wall_now``) sudah lewat akhir bar + ``grace_min`` menit. Syarat kedua perlu saat pasar tutup:
+    tick terakhir berhenti di mis. 18:44:59, sehingga candle penutupan 18:40-18:45 tidak akan pernah
+    'tutup' menurut jam tick padahal sudah final.
 
     Bar ``after`` (baris terakhir CSV) ikut diambil ulang: unduhan penuh bisa menyimpan candle
     yang masih berjalan, jadi baris itu diganti versi yang sudah tutup."""
@@ -43,7 +49,10 @@ def closed_new_bars(rates: pd.DataFrame, after: pd.Timestamp, tf_minutes: int, n
     df = rates.copy()
     df["time"] = pd.to_datetime(df["time"], unit="s", utc=True)
     df = df.drop_duplicates(subset="time").sort_values("time")
-    closed = df["time"] + pd.Timedelta(minutes=tf_minutes) <= now
+    end = df["time"] + pd.Timedelta(minutes=tf_minutes)
+    closed = end <= now
+    if wall_now is not None:
+        closed |= end <= wall_now - pd.Timedelta(minutes=grace_min)
     return df[(df["time"] >= after) & closed]
 
 
@@ -74,7 +83,8 @@ def update_raw(raw_dir: Path, symbol: str = "XAUUSDm", file_prefix: str = "xauus
             rates = mt5.copy_rates_range(symbol, tf, start, end)
             if rates is None:
                 raise RuntimeError(f"copy_rates_range {name} gagal: {mt5.last_error()}")
-            new = closed_new_bars(pd.DataFrame(rates), last, TF_MINUTES[name], now)
+            new = closed_new_bars(pd.DataFrame(rates), last, TF_MINUTES[name], now,
+                                  wall_now=pd.Timestamp.now(tz="UTC"))
             if len(new) and new["time"].iloc[0] == last:
                 with open(path, "r+b") as f:  # ganti baris terakhir dengan versi yang sudah tutup
                     f.truncate(last_offset)
@@ -83,6 +93,7 @@ def update_raw(raw_dir: Path, symbol: str = "XAUUSDm", file_prefix: str = "xauus
                 new[list(cols)].to_csv(path, mode="a", header=False, index=False)
             added[name] = int((new["time"] > last).sum()) if len(new) else 0
         added["tick_time_utc"] = str(now)
+        added["bid"], added["ask"] = float(tick.bid), float(tick.ask)
         return added
     finally:
         mt5.shutdown()

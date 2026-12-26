@@ -182,6 +182,14 @@ def fmt_status(result: dict, scan_info: dict) -> str:
              f"Data terakhir: {local(result['last_closed_m5_open_utc'])}"]
     upd = str(scan_info.get("last_update") or "")
     lines.append("MT5: ✅ tersambung" if upd.startswith("OK") else f"MT5: ⚠️ {esc(upd or 'belum dicek')}")
+    tick = scan_info.get("tick") or {}
+    if tick.get("bid") is not None:
+        lines.append(f"Harga terkini: <b>{tick['bid']:.3f}</b> (bid, {local(tick['time_utc'])})")
+        try:
+            if pd.Timestamp.now(tz="UTC") - pd.Timestamp(tick["time_utc"]) > pd.Timedelta(minutes=15):
+                lines.append("🌙 Pasar sedang tutup — bot menunggu pasar buka.")
+        except (ValueError, TypeError):
+            pass
     for role, s in result["strategies"].items():
         t = s["today"]
         lim = f" dari maks {t['max_trades_day']}" if t["max_trades_day"] else ""

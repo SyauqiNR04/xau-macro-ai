@@ -132,7 +132,11 @@ def facts_text(market: dict | None = None, macro: dict | None = None, calendar: 
     L = []
     if market:
         b = market["bias"]
-        L += [f"Harga XAUUSD (bid) {market['price']} pada candle M5 {market['last_m5_utc']} UTC.",
+        if market.get("live_bid") is not None:
+            L.append(f"Harga terkini XAUUSD (bid MT5) {market['live_bid']} pada {market['live_time_utc']} UTC.")
+            if market.get("market_closed"):
+                L.append("Pasar sedang TUTUP; harga terkini adalah harga penutupan terakhir.")
+        L += [f"Harga penutupan candle M5 terakhir {market['price']} (candle {market['last_m5_utc']} UTC).",
               f"Tren H4: EMA50 vs EMA200 {b['h4']['ema50_vs_ema200']}, harga vs EMA50 {b['h4']['close_vs_ema50']}.",
               f"Tren H1: EMA20 vs EMA50 {b['h1']['ema20_vs_ema50']}, harga vs EMA20 {b['h1']['close_vs_ema20']}.",
               f"Tren M15: EMA20 vs EMA50 {b['m15']['ema20_vs_ema50']}, harga vs EMA20 {b['m15']['close_vs_ema20']}.",
