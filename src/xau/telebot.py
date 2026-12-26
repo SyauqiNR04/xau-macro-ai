@@ -241,6 +241,16 @@ HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
         "\n<i>R = kelipatan risiko. +1R = untung sebesar jarak stop loss; −1R = rugi sebesar itu.</i>")
 
 
+HELP_PUBLIC = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
+               "Sinyal dan hasil trade dikirim otomatis ke grup ini.\n"
+               "\n<b>Cek pasar</b>\n"
+               "/status — sinyal aktif dan posisi hari ini\n"
+               "/bias — arah tren dan zona terdekat\n"
+               "/news — jadwal berita penting\n"
+               "/analisa — penjelasan tim AI tentang pasar &amp; berita\n"
+               "\n<i>Hanya untuk belajar dan uji coba, bukan saran keuangan.</i>")
+
+
 def diff_events(result: dict, state: dict) -> list[dict]:
     """Bandingkan hasil scan dengan status yang sudah diketahui. Return daftar event baru dan
     perbarui ``state['seen']`` (key -> status terakhir)."""

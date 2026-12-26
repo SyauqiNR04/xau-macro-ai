@@ -178,4 +178,22 @@ Di data backtest 2020–2024 (jarak SL median 3,7 USD/oz), saldo $1.000 dengan r
 Perintah: `/auto` (status, saldo, contoh lot), `/auto off`, `/auto on`, `/stop`.
 
 Bot hanya bisa mengakses **satu akun MT5**: akun yang sedang login di terminal MT5 laptop ini.
-Bot Telegram hanya melayani satu chat (`TELEGRAM_CHAT_ID`).
+Bot Telegram melayani satu chat (`TELEGRAM_CHAT_ID`), yang bisa berupa chat pribadi atau grup.
+
+## Grup Telegram (admin dan anggota)
+
+Sinyal, hasil trade, dan laporan eksekusi otomatis dikirim ke grup. Hak aksesnya:
+
+| Siapa | Perintah |
+|---|---|
+| Admin (`TELEGRAM_ADMIN_IDS`) | Semua perintah |
+| Anggota lain | `/status`, `/bias`, `/news`, `/analisa` (paling sering 1x per 10 menit), `/help` versi singkat |
+
+Cara memindahkan bot ke grup:
+1. Buat grup di Telegram, lalu tambahkan bot sebagai anggota.
+2. Kirim `/status` di grup. Bot belum menjawab, tetapi ID grup (angka negatif) tercatat di `reports/telegram_bot.log` dengan awalan `[grup]`.
+3. Isi `TELEGRAM_CHAT_ID` di `.env` dengan ID grup itu. `TELEGRAM_ADMIN_IDS` berisi ID akun Telegram Anda.
+4. Restart bot.
+
+Kalau grup berubah menjadi supergroup, ID-nya berganti. Log akan mencatat ID baru dengan awalan `[grup]`.
+Setelah pindah ke grup, chat pribadi dengan bot tidak dilayani lagi. Pesan eksekusi otomatis (lot, risiko dalam USD, saldo) ikut terlihat oleh semua anggota grup.

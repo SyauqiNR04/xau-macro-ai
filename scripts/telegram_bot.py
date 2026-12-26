@@ -137,6 +137,11 @@ class Bot:
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tim-analis")
         self._cal_cache = (None, [])
         self.backlog = coach.Backlog(BACKLOG)
+        # grup Telegram: admin = semua perintah; anggota lain hanya PUBLIC_CMDS
+        self.admins = {x.strip() for x in os.getenv("TELEGRAM_ADMIN_IDS", "").split(",") if x.strip()}
+        if not self.admins and self.chat_id and not self.chat_id.startswith("-"):
+            self.admins = {self.chat_id}  # chat pribadi: pemilik chat = admin
+        self._analisa_last = 0.0
         # eksekusi otomatis (khusus akun demo): hanya bila pengguna sendiri mengisi AUTO_TRADE=1 di .env
         self.auto_on = os.getenv("AUTO_TRADE", "0").strip() == "1" and not args.no_mt5
         roles = tuple(r.strip() for r in os.getenv("AUTO_ROLES", "primary,secondary").split(",") if r.strip())
@@ -452,11 +457,49 @@ class Bot:
         del warned[:-50]
         self.tg.send(self.chat_id, f"⚠️ {tb.esc(text)}")
 
+    PUBLIC_CMDS = ("/start", "/help", "/status", "/bias", "/news", "/analisa")
+    ANALISA_COOLDOWN_S = 600  # anggota non-admin: /analisa paling sering 1x per 10 menit (hemat kuota AI)
+
+    def note_unknown_chat(self, msg: dict) -> None:
+        """Catat ID chat yang belum dikenal ke log (untuk mengisi TELEGRAM_CHAT_ID dengan ID grup)."""
+        chat = msg.get("chat", {})
+        cid = str(chat.get("id"))
+        seen = self.state.setdefault("unknown_chats", [])
+        if cid in seen:
+            return
+        seen.append(cid)
+        del seen[:-20]
+        print(f"[grup] pesan dari chat yang belum terdaftar: id={cid} tipe={chat.get('type')} "
+              f"nama={chat.get('title') or chat.get('username')!r}. Isi TELEGRAM_CHAT_ID dengan id ini untuk memakainya.")
+
     def handle(self, upd: dict) -> None:
         msg = upd.get("message") or {}
+        if msg.get("migrate_to_chat_id"):
+            print(f"[grup] grup berubah menjadi supergroup, ID baru: {msg['migrate_to_chat_id']} "
+                  f"(perbarui TELEGRAM_CHAT_ID)")
         if str(msg.get("chat", {}).get("id")) != self.chat_id:
+            self.note_unknown_chat(msg)
             return  # abaikan chat lain
         cmd = (msg.get("text") or "").split()[0].split("@")[0].lower() if msg.get("text") else ""
+        if not cmd.startswith("/"):
+            return
+        is_admin = str((msg.get("from") or {}).get("id")) in self.admins
+        if not is_admin:
+            if cmd in ("/start", "/help"):
+                self.tg.send(self.chat_id, tb.HELP_PUBLIC)
+                return
+            if cmd not in self.PUBLIC_CMDS:
+                self.tg.send(self.chat_id, "🔒 Perintah ini khusus admin. Kirim /help untuk melihat perintah yang bisa dipakai.",
+                             reply_to=msg.get("message_id"))
+                return
+            if cmd == "/analisa":
+                wait = self.ANALISA_COOLDOWN_S - (time.time() - self._analisa_last)
+                if wait > 0:
+                    self.tg.send(self.chat_id, f"⏳ /analisa baru saja dipakai. Coba lagi dalam {int(wait // 60) + 1} menit.",
+                                 reply_to=msg.get("message_id"))
+                    return
+        if cmd == "/analisa":
+            self._analisa_last = time.time()
         if cmd in ("/start", "/help"):
             self.tg.send(self.chat_id, tb.HELP)
             return
