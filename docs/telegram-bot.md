@@ -98,3 +98,31 @@ Uji tanpa Telegram: `--once --dry-run` (pesan dicetak ke konsol). Tambahkan `--n
   untuk mengukur slippage sebenarnya. Kriteria lulus ada di `frozen_strategies.yaml` (`forward_test`).
 - Filter news hanya memakai CPI, NFP (estimasi) dan FOMC, sama seperti backtest. News lain belum dipakai.
 - Saat pertama kali menyala, bot hanya mengirim setup yang sedang MENUNGGU, supaya chat tidak dibanjiri setup lama.
+
+## Manajer risiko — tahap 2b (mode bayangan)
+
+Setiap setup baru diberi penilaian **🟢 SETUJU / 🟡 RAGU / 🔴 TOLAK** dari faktor deterministik
+(`src/xau/risk.py`). Penilaian **hanya dicatat** ke `reports/risk_shadow.csv` dan ditampilkan di bawah
+pesan sinyal; tidak memblokir sinyal dan tidak mengubah strategi beku. Tetap ambil sinyal sesuai aturan
+beku, karena melewati sinyal TOLAK akan membuat forward test tidak jujur.
+
+| Faktor | Ambang | Bobot |
+|---|---|---|
+| Rugi hari ini (strategi itu) | ≤ −1R (≤ −2R berat) | ringan / berat |
+| Kalah beruntun | ≥ 3 | ringan |
+| Volatil | rentang hari ≥ 2× ATR H4 atau ATR H1 ≥ 1.8× median 20 hari | ringan |
+| Spread lebar | ≥ 2× median 20 hari | ringan |
+| Rilis berdampak tinggi selama masa tahan | CPI/NFP/PCE/GDP/FOMC | ringan |
+| Real yield 10Y naik > 0.10 dan dolar naik > 0.5% (5 observasi), sinyal LONG | — | ringan |
+| Posisi bisa tertahan melewati Jumat 20:00 UTC | — | ringan |
+| Ada posisi demo terbuka | ≥ 1 | ringan |
+| Drawdown forward test | ≥ 10R | berat |
+
+Verdict: TOLAK jika ada faktor berat atau ≥ 2 faktor ringan, RAGU jika 1 faktor ringan, selain itu SETUJU.
+`/risiko` membandingkan verdict dengan R nyata dari `/exit`.
+
+Uji di trade development 2020–2024 (`python .\scripts\eval_risk_shadow.py`, hasil di
+`reports/risk_shadow_dev_summary.csv`): pada v3, trade bertanda *volatil* rata-rata −0.19R lebih buruk
+(CI 90% −0.35 s/d −0.04), sedangkan SETUJU vs sisanya +0.15R (CI −0.02 s/d +0.32). Pada intraday tidak
+ada perbedaan yang jelas. Karena banyak faktor diuji sekaligus, ini hanya petunjuk. Faktor baru boleh
+menjadi filter lewat versi beku baru dan forward test sendiri, bukan di tengah forward test ini.
