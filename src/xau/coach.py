@@ -151,6 +151,20 @@ def research_facts(*, agent_records, dev_summary_rows, journal_rows, backlog) ->
     return "\n".join(L)
 
 
+_STOP = {"filter", "uji", "pada", "untuk", "dan", "di", "yang", "faktor", "v3", "reference", "intraday", "strategi"}
+
+
+def _stems(title: str) -> set[str]:
+    """Kata inti judul (5 huruf awal) agar 'volatile' dan 'volatilitas' dianggap sama."""
+    words = re.findall(r"[a-z]+", title.lower().replace("_", " "))
+    return {w[:5] for w in words if w not in _STOP and len(w) > 2}
+
+
+def similar(a: str, b: str) -> bool:
+    sa, sb = _stems(a), _stems(b)
+    return bool(sa and sb) and len(sa & sb) / len(sa | sb) >= 0.6
+
+
 class Backlog:
     """Backlog riset v4 (JSONL). Hanya catatan; tidak ada yang otomatis mengubah strategi."""
 
@@ -182,13 +196,13 @@ class Backlog:
 
     def add_from_text(self, text: str, logged_utc: str, model: str) -> list[dict]:
         """Ambil baris 'Ide: judul' dari tulisan peneliti dan simpan sebagai entri backlog berstatus 'usulan'."""
-        known = {b["title"].lower() for b in self.read()}
+        known = [b["title"] for b in self.read()]
         new = []
         for m in re.finditer(r"\bIde\s*:\s*(.+?)(?=\.\s|\.$|\s+Ide\s*:|\n|$)", text, re.I):
             title = m.group(1).strip().rstrip(".")[:120]
-            if title.lower() in known:
+            if any(title.lower() == k.lower() or similar(title, k) for k in known):
                 continue
-            known.add(title.lower())
+            known.append(title)
             new.append({"logged_utc": logged_utc, "title": title, "status": "usulan", "model": model})
         if new:
             with self._lock:
