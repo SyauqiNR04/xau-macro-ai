@@ -180,7 +180,18 @@ Perintah: `/auto` (status, saldo, contoh lot), `/auto off`, `/auto on`, `/stop`.
 Bot hanya bisa mengakses **satu akun MT5**: akun yang sedang login di terminal MT5 laptop ini.
 Bot Telegram melayani satu chat (`TELEGRAM_CHAT_ID`), yang bisa berupa chat pribadi atau grup.
 
-## Grup Telegram (admin dan anggota)
+## Akun lain lewat chat pribadi (disarankan)
+
+Chat admin tetap pribadi. Akun lain bisa mengirim pesan langsung ke bot dan hanya melihat balasan untuk dirinya sendiri.
+Mereka tidak pernah melihat isi chat admin, sinyal, jurnal, maupun saldo.
+
+1. Akun lain mengirim pesan apa saja ke bot. Bot menjawab "belum diizinkan" dan mengirim permintaan akses ke admin, berisi ID akun tersebut.
+2. Admin membalas `/izinkan ID`. Akun itu lalu bisa memakai `/status`, `/bias`, `/news`, dan `/analisa` (paling sering 1x per 10 menit, dihitung untuk semua akun lain bersama), plus `/help` versi singkat.
+3. `/pengguna` menampilkan daftar akun yang diizinkan; `/cabut ID` mencabut akses.
+
+Izin bisa juga ditulis tetap di `.env`: `TELEGRAM_VIEWER_IDS=ID1,ID2`. Isi `*` untuk mengizinkan siapa saja (tidak disarankan karena `/analisa` memakai kuota AI).
+
+## Grup Telegram (opsional)
 
 Sinyal, hasil trade, dan laporan eksekusi otomatis dikirim ke grup. Hak aksesnya:
 

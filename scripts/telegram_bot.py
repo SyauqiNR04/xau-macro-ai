@@ -142,6 +142,11 @@ class Bot:
         if not self.admins and self.chat_id and not self.chat_id.startswith("-"):
             self.admins = {self.chat_id}  # chat pribadi: pemilik chat = admin
         self._analisa_last = 0.0
+        # akun lain lewat chat pribadi: hanya yang diizinkan admin (TELEGRAM_VIEWER_IDS atau /izinkan)
+        self.env_viewers = {x.strip() for x in os.getenv("TELEGRAM_VIEWER_IDS", "").split(",") if x.strip()}
+
+    def viewers(self) -> set:
+        return self.env_viewers | set(self.state.get("viewers", {}))
         # eksekusi otomatis (khusus akun demo): hanya bila pengguna sendiri mengisi AUTO_TRADE=1 di .env
         self.auto_on = os.getenv("AUTO_TRADE", "0").strip() == "1" and not args.no_mt5
         roles = tuple(r.strip() for r in os.getenv("AUTO_ROLES", "primary,secondary").split(",") if r.strip())
@@ -257,13 +262,14 @@ class Bot:
             self.tg.send(self.chat_id, format_team(title, ans, tb.esc), reply_to=reply_to)
         self.submit(job)
 
-    def team_daily(self, title: str, reply_to: int | None = None) -> None:
+    def team_daily(self, title: str, reply_to: int | None = None, chat: str | None = None) -> None:
+        chat = chat or self.chat_id
         if not self.team_on:
             if title.startswith("Analisa sesuai"):
-                self.tg.send(self.chat_id, "Tim analis dimatikan (LLM_ENABLED=0 atau --no-team).")
+                self.tg.send(chat, "Tim analis dimatikan (LLM_ENABLED=0 atau --no-team).")
             return
         fm, fn = self.team_facts()
-        self.submit(lambda: self.tg.send(self.chat_id, format_team(title, self.team.daily(fm, fn), tb.esc),
+        self.submit(lambda: self.tg.send(chat, format_team(title, self.team.daily(fm, fn), tb.esc),
                                          reply_to=reply_to))
 
     def team_postmortem(self, role: str, outcome: str, key: str | None, entry_utc: str | None, label: str) -> None:
@@ -472,14 +478,89 @@ class Bot:
         print(f"[grup] pesan dari chat yang belum terdaftar: id={cid} tipe={chat.get('type')} "
               f"nama={chat.get('title') or chat.get('username')!r}. Isi TELEGRAM_CHAT_ID dengan id ini untuk memakainya.")
 
+    def handle_viewer(self, msg: dict) -> None:
+        """Chat pribadi akun lain. Balasan hanya ke chat orang itu sendiri; perintah terbatas."""
+        uid = str((msg.get("from") or {}).get("id"))
+        cid = str(msg["chat"]["id"])
+        text = msg.get("text") or ""
+        cmd = text.split()[0].split("@")[0].lower() if text else ""
+        allowed = uid in self.viewers() or "*" in self.env_viewers
+        if not allowed:
+            asked = self.state.setdefault("access_asked", [])
+            if uid in asked:
+                return
+            asked.append(uid)
+            del asked[:-50]
+            u = msg.get("from") or {}
+            name = " ".join(x for x in (u.get("first_name"), u.get("last_name")) if x) or "?"
+            uname = f" (@{u['username']})" if u.get("username") else ""
+            self.tg.send(cid, "🔒 Akun Anda belum diizinkan memakai bot ini. Permintaan akses sudah diteruskan ke admin.")
+            self.tg.send(self.chat_id, f"👤 <b>Permintaan akses</b> dari {tb.esc(name)}{tb.esc(uname)}, ID <code>{uid}</code>.\n"
+                                       f"Izinkan: <code>/izinkan {uid}</code> · abaikan bila tidak kenal.")
+            save_state(self.state)
+            return
+        if not cmd.startswith("/"):
+            self.tg.send(cid, "Kirim /help untuk melihat perintah yang bisa dipakai.")
+            return
+        if cmd in ("/start", "/help"):
+            self.tg.send(cid, tb.HELP_PUBLIC)
+            return
+        if cmd not in self.PUBLIC_CMDS:
+            self.tg.send(cid, "🔒 Perintah ini khusus admin. Kirim /help untuk melihat perintah yang bisa dipakai.")
+            return
+        if self.result is None:
+            self.tg.send(cid, "Bot baru menyala, data belum siap. Coba lagi dalam 5 menit.")
+            return
+        if cmd == "/analisa":
+            wait = self.ANALISA_COOLDOWN_S - (time.time() - self._analisa_last)
+            if wait > 0:
+                self.tg.send(cid, f"⏳ /analisa baru saja dipakai. Coba lagi dalam {int(wait // 60) + 1} menit.")
+                return
+            self._analisa_last = time.time()
+            msg_id = self.tg.send(cid, "🧠 Tim AI sedang menulis, tunggu sebentar (10–60 detik)...")
+            self.team_daily("Analisa sesuai permintaan", reply_to=msg_id, chat=cid)
+            return
+        self.tg.send(cid, {"/status": lambda: tb.fmt_status(self.result, self.info),
+                           "/bias": lambda: tb.fmt_bias(self.result),
+                           "/news": lambda: tb.fmt_news(self.result)}[cmd]())
+
+    def users_command(self, cmd: str, args: list[str]) -> str:
+        v = self.state.setdefault("viewers", {})
+        if cmd == "/pengguna":
+            ids = sorted(self.viewers())
+            if not ids:
+                return "👥 Belum ada akun lain yang diizinkan. Akun lain yang mengirim pesan ke bot akan muncul sebagai permintaan akses."
+            return "👥 <b>Akun yang diizinkan</b> (hanya /status /bias /news /analisa)\n" + "\n".join(
+                f"• <code>{i}</code>" + (" (dari .env)" if i in self.env_viewers else "") for i in ids) + \
+                "\n\nCabut: <code>/cabut ID</code>"
+        if not args or not args[0].lstrip("-").isdigit():
+            return f"Cara pakai: <code>{cmd} ID</code> (angka ID ada di pesan permintaan akses)."
+        uid = args[0]
+        if cmd == "/izinkan":
+            v[uid] = str(now_utc().floor("s"))
+            save_state(self.state)
+            self.tg.send(uid, "✅ Akses Anda sudah diizinkan. Kirim /help untuk melihat perintah.")
+            return f"✅ ID <code>{uid}</code> diizinkan (hanya /status /bias /news /analisa)."
+        v.pop(uid, None)
+        asked = self.state.setdefault("access_asked", [])
+        if uid in asked:
+            asked.remove(uid)
+        save_state(self.state)
+        note = " Catatan: ID ini juga ada di TELEGRAM_VIEWER_IDS (.env), hapus di sana juga." if uid in self.env_viewers else ""
+        return f"🚫 Akses ID <code>{uid}</code> dicabut.{note}"
+
     def handle(self, upd: dict) -> None:
         msg = upd.get("message") or {}
         if msg.get("migrate_to_chat_id"):
             print(f"[grup] grup berubah menjadi supergroup, ID baru: {msg['migrate_to_chat_id']} "
                   f"(perbarui TELEGRAM_CHAT_ID)")
-        if str(msg.get("chat", {}).get("id")) != self.chat_id:
-            self.note_unknown_chat(msg)
-            return  # abaikan chat lain
+        chat = msg.get("chat", {})
+        if str(chat.get("id")) != self.chat_id:
+            if chat.get("type") == "private":
+                self.handle_viewer(msg)
+            else:
+                self.note_unknown_chat(msg)
+            return  # chat lain tidak pernah melihat isi chat admin
         cmd = (msg.get("text") or "").split()[0].split("@")[0].lower() if msg.get("text") else ""
         if not cmd.startswith("/"):
             return
@@ -514,6 +595,9 @@ class Bot:
                 return
             msg_id = self.tg.send(self.chat_id, "🔬 Peneliti sedang mencari ide, tunggu sebentar (10–60 detik)...")
             self.team_research(reply_to=msg_id)
+            return
+        if cmd in ("/izinkan", "/cabut", "/pengguna"):
+            self.tg.send(self.chat_id, self.users_command(cmd, (msg.get("text") or "").split()[1:]))
             return
         if cmd in ("/auto", "/stop"):
             a = (msg.get("text") or "").split()[1:]

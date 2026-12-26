@@ -54,3 +54,42 @@ def test_unknown_chat_is_logged_not_answered(monkeypatch, tmp_path, capsys):
     bot, sent, tbm = make_bot(monkeypatch, tmp_path)
     bot.handle(msg("/status", 99, chat="-100999"))
     assert not sent and "id=-100999" in capsys.readouterr().out
+
+
+def make_private_bot(monkeypatch, tmp_path):
+    bot, sent, tbm = make_bot(monkeypatch, tmp_path)
+    bot.chat_id = "42"                      # chat utama = chat pribadi admin
+    bot.result = {"x": 1}
+    return bot, sent, tbm
+
+
+def dm(text, uid):
+    return {"message": {"message_id": 3, "text": text, "chat": {"id": uid, "type": "private"},
+                        "from": {"id": uid, "first_name": "Budi"}}}
+
+
+def test_stranger_dm_requests_access_once(monkeypatch, tmp_path):
+    bot, sent, _ = make_private_bot(monkeypatch, tmp_path)
+    bot.handle(dm("/status", 77))
+    bot.handle(dm("/status", 77))
+    assert [c for c, _ in sent] == ["77", "42"]          # 1 balasan ke orang itu, 1 notifikasi ke admin
+    assert "/izinkan 77" in sent[1][1]
+
+
+def test_allowed_viewer_gets_public_commands_in_own_chat(monkeypatch, tmp_path):
+    bot, sent, tbm = make_private_bot(monkeypatch, tmp_path)
+    monkeypatch.setattr(tbm.tb, "fmt_status", lambda r, i: "STATUS")
+    bot.handle(msg("/izinkan 77", 42, chat="42"))
+    assert "diizinkan" in sent[-1][1]
+    sent.clear()
+    bot.handle(dm("/status", 77))
+    assert sent == [("77", "STATUS")]
+    bot.handle(dm("/jurnal", 77))
+    assert sent[-1][0] == "77" and "khusus admin" in sent[-1][1]
+    bot.handle(dm("/analisa", 77))
+    assert ("team", "analisa") in sent
+    assert all(c != "42" for c, _ in sent)               # tidak ada yang bocor ke chat admin
+    bot.handle(msg("/cabut 77", 42, chat="42"))
+    sent.clear()
+    bot.handle(dm("/status", 77))
+    assert "belum diizinkan" in sent[0][1]
