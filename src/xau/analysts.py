@@ -2,7 +2,7 @@
 
 Sinyal tetap 100% dari aturan beku. Tim tidak boleh memberi saran entry/exit, mengubah SL/TP,
 atau menyarankan arah yang tidak dipakai strategi. Angka yang tidak ada di fakta dibuang oleh kode.
-Catatan tim disimpan di reports/agent_journal.jsonl sebagai bahan pelatih mingguan (tahap 2c).
+Catatan tim disimpan di reports/agent_journal.jsonl sebagai bahan pelatih mingguan dan peneliti (tahap 2c).
 """
 from __future__ import annotations
 
@@ -29,6 +29,19 @@ ROLES = {
                "Tulis catatan evaluasi: apa konteksnya, apa yang terjadi, dan satu pelajaran yang bisa DIUJI nanti "
                "(tulis sebagai hipotesis, bukan aturan baru). Ingat satu trade bisa saja kebetulan. "
                "Maksimal 5 kalimat, akhiri dengan baris 'Hipotesis: ...'. " + COMMON),
+    "pelatih": ("Kamu PELATIH MINGGUAN dalam tim. Diberi rekap 7 hari forward test. Tulis evaluasi singkat: "
+                "(1) disiplin pencatatan (sinyal yang belum dicatat atau dilewati membuat uji tidak jujur), "
+                "(2) hasil nyata dibanding simulasi bot dan apa arti selisihnya (slippage, eksekusi), "
+                "(3) progres terhadap kriteria forward test, (4) satu fokus perbaikan PROSES untuk minggu depan. "
+                "Jangan menilai strategi dari sampel kecil; jangan menyarankan mengubah aturan beku atau melewati "
+                "sinyal TOLAK. Maksimal 7 kalimat. " + COMMON),
+    "peneliti": ("Kamu PENELITI strategi dalam tim. Tugasmu mengubah hipotesis dan diagnostik menjadi maksimal 3 ide "
+                 "yang bisa diuji untuk versi berikutnya (v4). Untuk tiap ide tulis 'Ide: ' diikuti judul singkat "
+                 "maksimal 8 kata yang diakhiri titik, lalu kalimat terpisah 'Cara uji: ...' berisi cara mengujinya HANYA di data development 2020-2024 dan apa yang "
+                 "dianggap bukti (misalnya selisih R dengan interval kepercayaan tidak mencakup nol). Utamakan ide "
+                 "dengan bukti terkuat; sebut bila bukti lemah atau sampel kecil. Ingatkan bahwa banyak ide yang diuji "
+                 "menaikkan risiko kebetulan. Jangan menyarankan perubahan pada strategi beku yang sedang diuji. "
+                 + COMMON),
 }
 
 
@@ -90,8 +103,15 @@ class Team:
     def postmortem(self, facts: str) -> dict:
         return self.ask("jurnal", facts, "Tulis evaluasi trade ini.")
 
+    def weekly(self, facts: str) -> dict:
+        return self.ask("pelatih", facts, "Tulis evaluasi mingguan forward test.")
 
-LABEL = {"pasar": "📊 Analis pasar", "news": "📰 Analis news & makro", "jurnal": "📓 Penulis jurnal"}
+    def research(self, facts: str) -> dict:
+        return self.ask("peneliti", facts, "Usulkan maksimal 3 ide yang bisa diuji untuk v4.")
+
+
+LABEL = {"pasar": "📊 Analis pasar", "news": "📰 Analis news & makro", "jurnal": "📓 Penulis jurnal",
+         "pelatih": "🏋 Pelatih mingguan", "peneliti": "🔬 Peneliti"}
 
 
 def format_team(title: str, answers: list[dict], esc) -> str:
