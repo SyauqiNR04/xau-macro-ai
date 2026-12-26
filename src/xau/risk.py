@@ -22,14 +22,14 @@ TH = {"day_loss_soft": -1.0, "day_loss_hard": -2.0, "streak": 3, "range_vs_atr_h
 
 FLAG_TEXT = {
     "day_loss": "strategi ini sudah rugi {v:+.2f}R hari ini",
-    "streak": "{v} kalah beruntun terakhir",
-    "volatile": "pasar sangat volatil ({v})",
-    "spread_wide": "spread {v:.1f}x lebih lebar dari biasanya",
-    "news_in_hold": "rilis berdampak tinggi selama masa tahan posisi: {v}",
-    "macro_headwind": "real yield dan dolar sama-sama naik ({v}) — angin sakal untuk LONG emas",
-    "weekend": "posisi bisa tertahan melewati penutupan Jumat",
-    "open_position": "sudah ada {v} posisi demo terbuka",
-    "fwd_drawdown": "drawdown forward test {v:.1f}R",
+    "streak": "sudah {v} kali kalah berturut-turut",
+    "volatile": "pasar bergerak lebih liar dari biasanya ({v})",
+    "spread_wide": "spread (biaya) {v:.1f}x lebih lebar dari biasanya",
+    "news_in_hold": "ada berita besar saat posisi masih terbuka: {v}",
+    "macro_headwind": "suku bunga riil dan dolar sama-sama naik ({v}) — biasanya menekan harga emas",
+    "weekend": "posisi bisa masih terbuka saat pasar tutup Jumat malam",
+    "open_position": "masih ada {v} posisi demo yang terbuka",
+    "fwd_drawdown": "total penurunan selama uji sudah {v:.1f}R",
 }
 
 
@@ -50,9 +50,9 @@ def assess(ctx: dict) -> dict:
     rv, ar = ctx.get("range_vs_atr_h4"), ctx.get("atr_ratio")
     vol = []
     if rv is not None and rv >= TH["range_vs_atr_h4"]:
-        vol.append(f"rentang hari ini {rv:.1f}x ATR H4")
+        vol.append(f"gerak hari ini {rv:.1f}x gerak normal 4 jam")
     if ar is not None and ar >= TH["atr_ratio"]:
-        vol.append(f"ATR H1 {ar:.1f}x median 20 hari")
+        vol.append(f"gerak per jam {ar:.1f}x rata-rata 20 hari")
     if vol:
         add("volatile", "soft", ", ".join(vol))
     sr = ctx.get("spread_ratio")
@@ -64,7 +64,7 @@ def assess(ctx: dict) -> dict:
     if ctx.get("direction") == "LONG":
         ry, dx = ctx.get("real_yield_chg5"), ctx.get("dollar_chg5_pct")
         if ry is not None and dx is not None and ry > TH["real_yield_chg5"] and dx > TH["dollar_chg5_pct"]:
-            add("macro_headwind", "soft", f"real yield {ry:+.2f}, dolar {dx:+.2f}%")
+            add("macro_headwind", "soft", f"suku bunga riil {ry:+.2f}, dolar {dx:+.2f}%")
     if ctx.get("crosses_weekend"):
         add("weekend", "soft", True)
     op = ctx.get("open_positions")
@@ -99,12 +99,15 @@ def crosses_weekend(signal_utc, hold_minutes: int) -> bool:
 
 
 ICON = {"SETUJU": "🟢", "RAGU": "🟡", "TOLAK": "🔴"}
+LABEL = {"SETUJU": "AMAN", "RAGU": "HATI-HATI", "TOLAK": "BERISIKO"}
 
 
 def format_assessment(a: dict, esc) -> str:
-    lines = [f"🛡 <b>Manajer risiko (mode bayangan): {ICON[a['verdict']]} {a['verdict']}</b>"]
-    lines += [f"• {esc(f['text'])}{' (berat)' if f['level'] == 'hard' else ''}" for f in a["flags"]] or ["• tidak ada faktor risiko tambahan"]
-    lines.append("<i>Hanya dicatat untuk evaluasi. Tetap jalankan sinyal sesuai aturan beku agar uji tetap jujur.</i>")
+    v = a["verdict"]
+    lines = [f"🛡 <b>Cek risiko: {ICON[v]} {LABEL[v]}</b>"]
+    lines += [f"• {esc(f['text'])}{' (serius)' if f['level'] == 'hard' else ''}" for f in a["flags"]] or \
+        ["• Tidak ada tanda risiko tambahan"]
+    lines.append("<i>Catatan saja untuk evaluasi — sinyal tetap diambil sesuai aturan.</i>")
     return "\n".join(lines)
 
 

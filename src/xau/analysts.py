@@ -119,11 +119,18 @@ LABEL = {"pasar": "📊 Analis pasar", "news": "📰 Analis news & makro", "jurn
 
 def format_team(title: str, answers: list[dict], esc) -> str:
     lines = [f"🧠 <b>{esc(title)}</b>"]
+    models, dropped = set(), 0
     for a in answers:
         if a["error"]:
-            lines.append(f"\n{LABEL[a['role']]}: <i>tidak tersedia ({esc(a['error'][:120])})</i>")
+            lines.append(f"\n<b>{LABEL[a['role']]}</b>\n<i>Sedang tidak tersedia, coba lagi nanti.</i>")
             continue
-        note = f" <i>({a['dropped']} kalimat dengan angka tak terverifikasi dibuang)</i>" if a["dropped"] else ""
-        lines.append(f"\n<b>{LABEL[a['role']]}</b> <i>[{esc(a['model'] or '?')}]</i>{note}\n{esc(a['text'] or '(kosong)')}")
-    lines.append("\n<i>Analisa AI bersifat informatif; tidak mengubah sinyal. Bukan saran finansial.</i>")
+        models.add(a["model"] or "?")
+        dropped += a["dropped"]
+        lines.append(f"\n<b>{LABEL[a['role']]}</b>\n{esc(a['text'] or '(kosong)')}")
+    foot = "Penjelasan AI, tidak mengubah sinyal. Bukan saran finansial."
+    if dropped:
+        foot += f" {dropped} kalimat dengan angka yang tidak bisa dicek sudah dibuang."
+    if models:
+        foot += f" Model: {esc(', '.join(sorted(models)))}."
+    lines.append(f"\n<i>{foot}</i>")
     return "\n".join(lines)

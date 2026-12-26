@@ -144,19 +144,19 @@ def verdict(s: dict, crit: dict, now_utc=None) -> list[str]:
     import pandas as pd
     out = []
     if s["max_dd_R"] > 15:
-        out.append("⛔ STOP: drawdown > 15R")
+        out.append("⛔ BERHENTI: penurunan (drawdown) lebih dari 15R")
     if s["n_slippage"] and s["closed"] >= 30 and s["median_slippage"] > 0.20:
-        out.append("⛔ STOP: median slippage > 0.20 setelah 30 trade")
+        out.append("⛔ BERHENTI: slippage rata-rata di atas 0.20 setelah 30 trade")
     need = crit.get("min_trades_primary", 60)
-    out.append(f"{'✅' if s['closed'] >= need else '⏳'} trade tertutup {s['closed']}/{need}")
-    if s["expectancy_R"] is not None:
-        out.append(f"{'✅' if s['expectancy_R'] > 0 else '❌'} expectancy {s['expectancy_R']:+.3f}R (syarat > 0)")
-    if s["median_slippage"] is not None:
-        out.append(f"{'✅' if s['median_slippage'] <= 0.10 else '❌'} median slippage {s['median_slippage']:.3f} "
-                   f"(syarat ≤ 0.10, n={s['n_slippage']})")
-    out.append(f"{'✅' if s['max_dd_R'] <= 15 else '❌'} max drawdown {s['max_dd_R']:.2f}R (syarat ≤ 15R)")
+    out.append(f"{'✅' if s['closed'] >= need else '⏳'} Jumlah trade selesai: {s['closed']} dari {need}")
     weeks_need = crit.get("min_duration_weeks", 12)
     if s["first_fill_utc"] and now_utc is not None:
         weeks = (pd.to_datetime(now_utc, utc=True) - pd.to_datetime(s["first_fill_utc"], utc=True)).days / 7
-        out.append(f"{'✅' if weeks >= weeks_need else '⏳'} durasi {weeks:.1f}/{weeks_need} minggu")
+        out.append(f"{'✅' if weeks >= weeks_need else '⏳'} Lama uji: {weeks:.1f} dari {weeks_need} minggu")
+    if s["expectancy_R"] is not None:
+        out.append(f"{'✅' if s['expectancy_R'] > 0 else '❌'} Rata-rata per trade: {s['expectancy_R']:+.3f}R (harus di atas 0)")
+    if s["median_slippage"] is not None:
+        out.append(f"{'✅' if s['median_slippage'] <= 0.10 else '❌'} Slippage tengah: {s['median_slippage']:.3f} USD "
+                   f"(maks 0.10, dari {s['n_slippage']} catatan)")
+    out.append(f"{'✅' if s['max_dd_R'] <= 15 else '❌'} Penurunan terdalam: {s['max_dd_R']:.2f}R (maks 15R)")
     return out
