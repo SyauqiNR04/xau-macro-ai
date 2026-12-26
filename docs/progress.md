@@ -157,7 +157,25 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
   - balasan hanya masuk ke chat mereka sendiri; sinyal, jurnal, dan saldo tidak terlihat
   - `/pengguna` menampilkan daftar akun, `/cabut ID` mencabut akses. Mode grup tersedia sebagai opsi
 - Diuji dengan broker MT5 palsu dan pemeriksaan `order_check` di MT5 tanpa mengirim order. Pengguna sudah menyalakan
-  `AUTO_TRADE=1` dan Algo Trading, dan akses akun teman sudah dicoba. **PR #11** di-merge.
+  `AUTO_TRADE=1` dan Algo Trading, dan akses akun teman sudah dicoba. **PR #11** di-merge. **PR #12** memperbarui dokumen ini.
+
+### Tahap 12: Cek kesiapan, penjaga, dan saklar ON/OFF
+- **Masalah yang ditemukan:** bot sempat mati pukul 22:20 WIB karena dihentikan dari luar (kode `0xC000013A`),
+  dan Task Scheduler tidak menyalakannya lagi, sehingga `/auto` tidak dibalas.
+- **Penjaga:** task "XAU Telegram Bot" diberi pemicu tambahan setiap 5 menit, selain pemicu saat login.
+  Pengaturan `IgnoreNew` mencegah dua bot berjalan bersamaan. Sudah diuji: bot dimatikan pukul 22:31:53 dan menyala lagi sendiri pukul 22:32:54.
+- **Cek kesiapan** (`src/xau/health.py`): bot memeriksa perangkat sesuai urutan menyalakan, yaitu charger, MT5 terbuka,
+  login akun demo, koneksi broker, Algo Trading, data harga baru (saat pasar buka), dan 9router. Hasilnya dikirim ke Telegram
+  sebagai daftar ✅/❌ dengan langkah perbaikan bernomor:
+  - saat bot menyala, misalnya setelah laptop dihidupkan (🔌)
+  - saat ada yang mati atau pulih, setelah bertahan 2 kali cek (⚠️ / ✅)
+  - setiap Senin pukul 05:00 WIB sebelum pasar buka (🌅)
+  - kapan saja lewat `/cek`
+  **PR #13** di-merge.
+- **Saklar ON/OFF** (`scripts/bot_switch.ps1`): shortcut **Saklar Bot XAU** di desktop membuka jendela berisi status bot
+  dan tombol ON/OFF. OFF mematikan bot beserta penjaganya, jadi bot tidak menyala sampai ON ditekan lagi.
+  Cocok untuk saat laptop dipakai keperluan lain. **PR #14** di-merge.
+- Beban di laptop: bot sekitar 95 MB RAM, MT5 sekitar 40 MB, dan 9router sekitar 120 MB.
 
 ## Susunan tim agent
 
@@ -170,6 +188,7 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 | 🔬 Peneliti | AI | Ide v4 untuk diuji di data development |
 | 🛡 Manajer risiko | Aturan (tanpa AI) | Verdict SETUJU, RAGU, atau TOLAK dalam mode bayangan |
 | 🤖 Eksekutor | Aturan (tanpa AI) | Memasang, membatalkan, dan menutup order di akun demo, lalu mencatat hasilnya |
+| 🔌 Penjaga kesiapan | Aturan (tanpa AI) | Memeriksa laptop, MT5, Algo Trading, data, dan 9router, lalu mengirim langkah perbaikan |
 
 Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai combo 9router
 `analist-stabil` dan hanya memberi informasi. Eksekutor tidak memakai AI: ia hanya menjalankan sinyal strategi beku apa adanya.
@@ -184,15 +203,18 @@ Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai
 | Eksekusi | Hanya backtest | Bot Telegram live 24/7 yang memasang order sendiri di akun demo, dengan jurnal otomatis dari MT5 |
 | Ukuran lot | Tetap di simulasi | Dihitung dari saldo setiap order (risiko 1%), sehingga hasilnya compounding |
 | Akses | Hanya pemilik | Pemilik (admin) dan akun lain yang diizinkan, dengan perintah terbatas |
+| Keandalan | Dijalankan manual | Menyala saat login, penjaga 5 menit, cek kesiapan lewat Telegram, dan saklar ON/OFF di desktop |
 | Analisa | Angka mentah | 5 agent AI berbahasa Indonesia dengan validasi angka |
 | Risiko | Hanya SL dan TP | Manajer risiko bayangan yang dievaluasi terhadap hasil nyata |
 | Riset | Manual | Pelatih mingguan dan peneliti dengan backlog riset v4 |
 | Pesan bot | Teknis | Bahasa sehari-hari dengan jam WIB dan harga live MT5 |
-| Kode | Sekitar 20 commit riset | 11 PR di-merge (+6.820 / −190 baris), 71 tes lulus |
+| Kode | Sekitar 20 commit riset | 14 PR di-merge (+7.242 / −198 baris), 75 tes lulus |
 
 ## File penting
 - `frozen_strategies.yaml`: definisi strategi beku dan kriteria forward test.
 - `scripts/telegram_bot.py`, `scripts/run_bot.ps1`: bot dan launcher-nya.
+- `scripts/bot_switch.ps1`: jendela saklar ON/OFF (shortcut **Saklar Bot XAU** di desktop).
+- `src/xau/health.py`: cek kesiapan perangkat.
 - `src/xau/journal.py`, `src/xau/analysts.py`, `src/xau/risk.py`, `src/xau/coach.py`, `src/xau/macro_context.py`, `src/xau/llm.py`: modul inti bot.
 - `src/xau/executor.py`: eksekusi otomatis demo dan perhitungan lot.
 - `scripts/research_v4_volatility.py`: riset v4 filter volatilitas.
@@ -216,7 +238,7 @@ Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai
 1. **Minggu 1–2 (mulai 28 Des):**
    - jalankan forward test
    - bot memasang dan mencatat order sendiri; `/fill`, `/exit`, dan `/skip` hanya dipakai bila eksekusi otomatis dijeda
-   - pastikan laptop menyala dan tersambung ke charger, MT5 login dengan Algo Trading hijau, dan 9router tetap berjalan
+   - tekan **ON** di Saklar Bot XAU, lalu ikuti daftar cek di Telegram sampai semuanya ✅ (charger, MT5 login demo, Algo Trading hijau, 9router)
    - cek `/auto` sesekali untuk melihat saldo dan order aktif
    - baca rekap pelatih setiap Sabtu, dan periksa `/rekap` serta `/risiko`
 2. **Setelah sekitar 2 minggu:**
