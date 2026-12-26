@@ -41,6 +41,7 @@ from xau.analysts import AgentJournal, Team, format_team  # noqa: E402
 from xau.improve import fomc_times  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from xau.mt5_feed import update_raw  # noqa: E402
+from xau import risk  # noqa: E402
 
 STATE = ROOT / "reports" / "telegram_bot_state.json"
 LOG = ROOT / "reports" / "forward_test_signals.csv"
@@ -48,6 +49,7 @@ JOURNAL = ROOT / "reports" / "forward_test_journal.csv"
 LOCK = ROOT / "reports" / "telegram_bot.lock"
 AGENT_JOURNAL = ROOT / "reports" / "agent_journal.jsonl"
 MACRO_CACHE = ROOT / "reports" / "macro_cache.json"
+RISK_SHADOW = ROOT / "reports" / "risk_shadow.csv"
 CPI_CAL = ROOT / "data" / "processed" / "cpi_release_calendar.csv"
 
 
@@ -197,6 +199,44 @@ class Bot:
             self.tg.send(self.chat_id, format_team(f"Evaluasi trade ({label})", [a], tb.esc))
         self.submit(job)
 
+    # --- manajer risiko (tahap 2b, mode bayangan) ---------------------------------------
+    def risk_assess(self, ev: dict, journal_id: str | None, stamp: str) -> str:
+        """Nilai sinyal, catat ke reports/risk_shadow.csv, kembalikan teks untuk pesan. Tidak memblokir apa pun."""
+        try:
+            item = ev["item"]
+            market = mc.market_facts(ROOT / "data" / "raw", "xauusdm", self.result)
+            macro = mc.fred_macro(MACRO_CACHE, str(now_utc().date()))
+            ctx = risk.live_context(setup=item, role=ev["role"], result=self.result, market=market,
+                                    macro=macro if isinstance(macro, dict) else {}, calendar=self.calendar(48),
+                                    journal_rows=self.journal.rows, raw_dir=ROOT / "data" / "raw",
+                                    hold_minutes=5 * int(item.get("max_hold_m5_candles") or 48))
+            a = risk.assess(ctx)
+            risk.log_shadow(RISK_SHADOW, {"logged_utc": stamp, "role": ev["role"],
+                                          "mode": self.result["strategies"][ev["role"]]["mode"],
+                                          "signal_key": ev["key"], "journal_id": journal_id,
+                                          "signal_candle_utc": item.get("signal_candle_utc"),
+                                          "direction": item.get("direction"), "verdict": a["verdict"],
+                                          "flags": [f["code"] for f in a["flags"]], "context": ctx})
+            return "\n\n" + risk.format_assessment(a, tb.esc)
+        except Exception as e:  # penilaian risiko tidak boleh mengganggu sinyal
+            traceback.print_exc()
+            return f"\n\n🛡 Manajer risiko gagal menilai: {tb.esc(type(e).__name__)}"
+
+    def risk_text(self) -> str:
+        import csv as _csv
+        rows = list(_csv.DictReader(open(RISK_SHADOW, encoding="utf-8"))) if RISK_SHADOW.exists() else []
+        rep_ = risk.shadow_report(rows, self.journal.rows)
+        lines = ["🛡 <b>Manajer risiko — mode bayangan</b>",
+                 "Penilaian hanya dicatat, tidak memblokir sinyal. Dibandingkan dengan R nyata dari /exit."]
+        for role, r in rep_.items():
+            lines.append(f"\n<b>{tb.esc(role)}</b>: {r['assessed']} sinyal dinilai, {r['pending']} belum selesai")
+            for k, g in r["groups"].items():
+                if g["n"]:
+                    lines.append(f"• {risk.ICON[k]} {k}: {g['n']} trade, rata-rata {g['mean_R']:+.2f}R, menang {g['win_rate']:.0%}")
+        lines.append("\n<i>Butuh puluhan trade per kelompok sebelum perbedaannya berarti. "
+                     "Faktor baru boleh jadi filter lewat versi beku baru, bukan di tengah forward test.</i>")
+        return "\n".join(lines)
+
     def scan(self) -> None:
         if not self.args.no_mt5:
             try:
@@ -226,6 +266,8 @@ class Bot:
                 r = self.journal.register_signal(ev["key"], ev["role"], mode, ev["item"], stamp)
                 text += (f"\n🆔 <b>#{r['id']}</b> — setelah entry di demo: <code>/fill HARGA {r['id']}</code>"
                          f" | tidak diambil: <code>/skip {r['id']}</code>")
+                if not self.journal_has_risk(ev["key"]):
+                    text += self.risk_assess(ev, r["id"], stamp)
             elif ev["type"] == "setup" and self.journal.by_key(ev["key"]):
                 text += f"\n🆔 #{self.journal.by_key(ev['key'])['id']}"
             msg_id = self.tg.send(self.chat_id, text)
@@ -249,6 +291,13 @@ class Bot:
         print(f"[{self.info['last_scan_utc']}] scan OK: M5 {self.result['last_closed_m5_open_utc']}, "
               f"{n_set} setup dipantau, {len(events)} event; update: {self.info['last_update']}")
 
+    def journal_has_risk(self, key: str) -> bool:
+        if not RISK_SHADOW.exists():
+            return False
+        import csv as _csv
+        with open(RISK_SHADOW, encoding="utf-8") as f:
+            return any(r["signal_key"] == key for r in _csv.DictReader(f))
+
     def warn_once(self, text: str) -> None:
         key = f"{now_utc().date()}|{text[:80]}"
         warned = self.state.setdefault("warned", [])
@@ -265,6 +314,9 @@ class Bot:
         cmd = (msg.get("text") or "").split()[0].split("@")[0].lower() if msg.get("text") else ""
         if cmd in ("/start", "/help"):
             self.tg.send(self.chat_id, tb.HELP)
+            return
+        if cmd == "/risiko":
+            self.tg.send(self.chat_id, self.risk_text())
             return
         if cmd == "/pelajaran":
             self.tg.send(self.chat_id, self.lessons_text())
