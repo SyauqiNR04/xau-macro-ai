@@ -144,9 +144,6 @@ class Bot:
         self._analisa_last = 0.0
         # akun lain lewat chat pribadi: hanya yang diizinkan admin (TELEGRAM_VIEWER_IDS atau /izinkan)
         self.env_viewers = {x.strip() for x in os.getenv("TELEGRAM_VIEWER_IDS", "").split(",") if x.strip()}
-
-    def viewers(self) -> set:
-        return self.env_viewers | set(self.state.get("viewers", {}))
         # eksekusi otomatis (khusus akun demo): hanya bila pengguna sendiri mengisi AUTO_TRADE=1 di .env
         self.auto_on = os.getenv("AUTO_TRADE", "0").strip() == "1" and not args.no_mt5
         roles = tuple(r.strip() for r in os.getenv("AUTO_ROLES", "primary,secondary").split(",") if r.strip())
@@ -155,6 +152,9 @@ class Bot:
                                       basis=os.getenv("AUTO_BASIS", "balance").strip().lower(),
                                       dry_run=args.dry_run or os.getenv("AUTO_DRY_RUN", "0").strip() == "1",
                                       roles=roles)
+
+    def viewers(self) -> set:
+        return self.env_viewers | set(self.state.get("viewers", {}))
 
     # --- eksekusi otomatis ----------------------------------------------------------------
     def broker(self):

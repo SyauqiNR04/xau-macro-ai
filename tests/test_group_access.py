@@ -93,3 +93,8 @@ def test_allowed_viewer_gets_public_commands_in_own_chat(monkeypatch, tmp_path):
     sent.clear()
     bot.handle(dm("/status", 77))
     assert "belum diizinkan" in sent[0][1]
+
+
+def test_init_sets_auto_config(monkeypatch, tmp_path):
+    bot, _, _ = make_bot(monkeypatch, tmp_path)
+    assert bot.auto_on is False and bot.auto_cfg.risk_pct == 1.0
