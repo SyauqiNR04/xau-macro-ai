@@ -36,12 +36,19 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from frozen_live_signal import run_scan  # noqa: E402
 from xau import telebot as tb  # noqa: E402
 from xau.journal import Journal, summarize, verdict  # noqa: E402
+from xau import macro_context as mc  # noqa: E402
+from xau.analysts import AgentJournal, Team, format_team  # noqa: E402
+from xau.improve import fomc_times  # noqa: E402
+from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from xau.mt5_feed import update_raw  # noqa: E402
 
 STATE = ROOT / "reports" / "telegram_bot_state.json"
 LOG = ROOT / "reports" / "forward_test_signals.csv"
 JOURNAL = ROOT / "reports" / "forward_test_journal.csv"
 LOCK = ROOT / "reports" / "telegram_bot.lock"
+AGENT_JOURNAL = ROOT / "reports" / "agent_journal.jsonl"
+MACRO_CACHE = ROOT / "reports" / "macro_cache.json"
+CPI_CAL = ROOT / "data" / "processed" / "cpi_release_calendar.csv"
 
 
 class Telegram:
@@ -49,16 +56,28 @@ class Telegram:
         self.base = f"https://api.telegram.org/bot{token}" if token else ""
         self.dry_run = dry_run
 
-    def send(self, chat_id, text: str) -> None:
+    def send(self, chat_id, text: str, reply_to: int | None = None) -> int | None:
+        """Kirim pesan (dipecah per 4000 karakter). Return message_id potongan pertama."""
         if self.dry_run:
-            print("\n--- [dry-run] pesan ---\n" + text)
-            return
+            print("\n--- [dry-run] pesan" + (f" (balasan ke {reply_to})" if reply_to else "") + " ---\n" + text)
+            return None
+        first = None
         for i in range(0, len(text), 4000):  # batas Telegram 4096 karakter
-            r = requests.post(f"{self.base}/sendMessage", timeout=30,
-                              data={"chat_id": chat_id, "text": text[i:i + 4000], "parse_mode": "HTML",
-                                    "disable_web_page_preview": True})
+            data = {"chat_id": chat_id, "text": text[i:i + 4000], "parse_mode": "HTML",
+                    "disable_web_page_preview": True}
+            if reply_to:
+                data["reply_to_message_id"] = reply_to
+                data["allow_sending_without_reply"] = True
+            try:
+                r = requests.post(f"{self.base}/sendMessage", timeout=30, data=data)
+            except requests.RequestException as e:
+                print("Gagal kirim Telegram: " + re.sub(r"bot\d+:[\w-]+", "bot<TOKEN>", str(e)))
+                continue
             if not r.ok:
                 print(f"Gagal kirim Telegram: {r.status_code} {r.text[:200]}")
+            elif first is None:
+                first = r.json().get("result", {}).get("message_id")
+        return first
 
     def updates(self, offset: int | None, timeout: int) -> list[dict]:
         if self.dry_run:
@@ -104,6 +123,79 @@ class Bot:
         self.journal = Journal(JOURNAL)
         self.result = None
         self.info = {"last_scan_utc": None, "last_update": None}
+        # tim analis AI (tahap 2a): informatif, berjalan di thread terpisah agar sinyal tidak tertunda
+        self.team_on = os.getenv("LLM_ENABLED", "1") != "0" and not args.no_team
+        self.team = Team() if self.team_on else None
+        self.agent_journal = AgentJournal(AGENT_JOURNAL)
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tim-analis")
+        self._cal_cache = (None, [])
+
+    # --- tim analis ---------------------------------------------------------------------
+    def calendar(self, hours: float = 48) -> list[dict]:
+        t = now_utc()
+        stamp, cal = self._cal_cache
+        if stamp is None or t - stamp > pd.Timedelta(hours=1):
+            cal = mc.release_calendar(t, 72, CPI_CAL, fomc_times())
+            self._cal_cache = (t, cal)
+        end = t + pd.Timedelta(hours=hours)
+        return [e for e in cal if pd.Timestamp(e["time_utc"]) <= end and pd.Timestamp(e["time_utc"]) > t]
+
+    def team_facts(self, setup: dict | None = None) -> tuple[str, str]:
+        """Fakta dihitung di thread utama (CSV tidak sedang ditulis), LLM jalan di worker."""
+        market = mc.market_facts(ROOT / "data" / "raw", "xauusdm", self.result)
+        macro = mc.fred_macro(MACRO_CACHE, str(now_utc().date()))
+        cal = self.calendar(48)
+        return (mc.facts_text(market=market, setup=setup),
+                mc.facts_text(macro=macro, calendar=cal, setup=setup))
+
+    def submit(self, fn, *a) -> None:
+        def run():
+            try:
+                fn(*a)
+            except Exception as e:  # jangan sampai worker mati diam-diam
+                traceback.print_exc()
+                print(f"Tim analis gagal: {type(e).__name__}: {e}")
+        self.worker.submit(run)
+
+    def team_signal(self, ev: dict, journal_id: str | None, reply_to: int | None) -> None:
+        if not self.team_on or self.agent_journal.snapshot_for(ev["role"], key=ev["key"]):
+            return
+        fm, fn = self.team_facts(ev["item"])
+        snap = {"type": "snapshot", "role": ev["role"], "signal_key": ev["key"], "journal_id": journal_id,
+                "signal_candle_utc": ev["item"]["signal_candle_utc"], "direction": ev["item"]["direction"],
+                "logged_utc": str(now_utc().floor("s")), "facts_market": fm, "facts_news": fn}
+
+        def job():
+            ans = self.team.on_signal(fm, fn)
+            snap["analysis"] = {a["role"]: a["text"] for a in ans}
+            self.agent_journal.append(snap)
+            title = f"Analisa tim untuk sinyal #{journal_id}" if journal_id else "Analisa tim untuk sinyal"
+            self.tg.send(self.chat_id, format_team(title, ans, tb.esc), reply_to=reply_to)
+        self.submit(job)
+
+    def team_daily(self, title: str, reply_to: int | None = None) -> None:
+        if not self.team_on:
+            if title.startswith("Analisa sesuai"):
+                self.tg.send(self.chat_id, "Tim analis dimatikan (LLM_ENABLED=0 atau --no-team).")
+            return
+        fm, fn = self.team_facts()
+        self.submit(lambda: self.tg.send(self.chat_id, format_team(title, self.team.daily(fm, fn), tb.esc),
+                                         reply_to=reply_to))
+
+    def team_postmortem(self, role: str, outcome: str, key: str | None, entry_utc: str | None, label: str) -> None:
+        if not self.team_on:
+            return
+        snap = self.agent_journal.snapshot_for(role, key=key, before_utc=entry_utc)
+        ctx = (snap["facts_market"] + "\n" + snap["facts_news"]) if snap else "Konteks saat sinyal tidak tersimpan."
+        facts = f"{ctx}\nHASIL ({label}): {outcome}"
+
+        def job():
+            a = self.team.postmortem(facts)
+            self.agent_journal.append({"type": "postmortem", "role": role, "signal_key": key or (snap or {}).get("signal_key"),
+                                       "label": label, "logged_utc": str(now_utc().floor("s")), "outcome": outcome,
+                                       "text": a["text"], "model": a["model"], "error": a["error"]})
+            self.tg.send(self.chat_id, format_team(f"Evaluasi trade ({label})", [a], tb.esc))
+        self.submit(job)
 
     def scan(self) -> None:
         if not self.args.no_mt5:
@@ -136,14 +228,21 @@ class Bot:
                          f" | tidak diambil: <code>/skip {r['id']}</code>")
             elif ev["type"] == "setup" and self.journal.by_key(ev["key"]):
                 text += f"\n🆔 #{self.journal.by_key(ev['key'])['id']}"
-            self.tg.send(self.chat_id, text)
+            msg_id = self.tg.send(self.chat_id, text)
+            if ev["type"] == "setup" and ev["kind"] in ("PENDING", "TRIGGERED"):
+                self.team_signal(ev, self.journal.by_key(ev["key"])["id"], msg_id)
+            elif ev["type"] == "trade":
+                t_ = ev["item"]
+                self.team_postmortem(ev["role"], f"{t_['direction']} entry {t_['entry']} exit {t_['exit']} "
+                                     f"({t_['exit_reason']}), {t_['R']:+.2f}R", None, t_["entry_time_utc"], "simulasi bot")
         self.journal.save()
         for w in self.result.get("warnings", []):
             self.warn_once(w)
         today = str(t.date())
         if t.hour >= self.args.daily_hour_utc and self.state.get("daily_sent") != today:
-            self.tg.send(self.chat_id, tb.fmt_daily(self.result))
+            msg_id = self.tg.send(self.chat_id, tb.fmt_daily(self.result))
             self.state["daily_sent"] = today
+            self.team_daily("Analisa tim harian", reply_to=msg_id)
         tb.prune_seen(self.state)
         save_state(self.state)
         n_set = sum(len(s["setups"]) for s in self.result["strategies"].values())
@@ -166,6 +265,16 @@ class Bot:
         cmd = (msg.get("text") or "").split()[0].split("@")[0].lower() if msg.get("text") else ""
         if cmd in ("/start", "/help"):
             self.tg.send(self.chat_id, tb.HELP)
+            return
+        if cmd == "/pelajaran":
+            self.tg.send(self.chat_id, self.lessons_text())
+            return
+        if cmd == "/analisa":
+            if self.result is None:
+                self.tg.send(self.chat_id, "Belum ada hasil scan. Tunggu candle M5 berikutnya.")
+                return
+            msg_id = self.tg.send(self.chat_id, "🧠 Tim analis sedang menulis (bisa 10-60 detik)...")
+            self.team_daily("Analisa sesuai permintaan", reply_to=msg_id)
             return
         if cmd in ("/fill", "/exit", "/skip", "/jurnal", "/rekap"):
             self.tg.send(self.chat_id, self.journal_command(cmd, msg["text"].split()[1:]))
@@ -201,6 +310,9 @@ class Bot:
                 id_ = next((a for a in args[1:] if a.isdigit()), None)
                 r = self.journal.exit(float(args[0].replace(",", ".")), stamp, reason, id_)
                 self.journal.save()
+                self.team_postmortem(r["role"], f"{r['direction']} fill {r['fill_price']} exit {r['exit_price']} "
+                                     f"({r['exit_reason']}), {float(r['R']):+.2f}R, slippage entry {r['entry_slippage']}",
+                                     r["signal_key"], r.get("fill_time_utc"), f"akun demo #{r['id']}")
                 slip = f", slippage exit {float(r['exit_slippage']):+.3f}" if r["exit_slippage"] != "" else ""
                 return f"{'✅' if float(r['R']) > 0 else '❌'} #{r['id']} ditutup {r['exit_reason']} @ {r['exit_price']}: <b>{float(r['R']):+.2f}R</b>{slip}"
             if cmd == "/skip":
@@ -222,6 +334,17 @@ class Bot:
             return self.rekap()
         except ValueError as e:
             return f"⚠️ {tb.esc(e)}"
+
+    def lessons_text(self) -> str:
+        les = self.agent_journal.lessons(5)
+        if not les:
+            return "Belum ada evaluasi trade. Evaluasi ditulis otomatis setiap trade tutup."
+        lines = ["📓 <b>5 evaluasi terakhir dari penulis jurnal</b>"]
+        for r in les:
+            lines.append(f"\n<b>{tb.esc(r['label'])}</b> ({tb.esc(r['logged_utc'])}) — {tb.esc(r['outcome'])}\n"
+                         f"{tb.esc(r['text'] or r['error'] or '')}")
+        lines.append("\n<i>Hipotesis hanya bahan riset; aturan berubah hanya lewat backtest dan versi beku baru.</i>")
+        return "\n".join(lines)
 
     def rekap(self) -> str:
         crit = yaml.safe_load((ROOT / "frozen_strategies.yaml").read_text(encoding="utf-8"))["forward_test"]
@@ -306,6 +429,8 @@ def main():
     ap.add_argument("--once", action="store_true", help="satu kali scan lalu keluar")
     ap.add_argument("--dry-run", action="store_true", help="cetak pesan ke konsol, tidak kirim ke Telegram")
     ap.add_argument("--no-mt5", action="store_true", help="jangan update data dari MT5")
+    ap.add_argument("--no-team", action="store_true", help="matikan tim analis AI")
+    ap.add_argument("--team-test", action="store_true", help="kirim satu analisa tim sekarang lalu keluar")
     ap.add_argument("--get-chat-id", action="store_true")
     ap.add_argument("--slippage", type=float, default=0.10)
     ap.add_argument("--lookback-hours", type=float, default=24.0)
@@ -322,7 +447,13 @@ def main():
     if not args.once:
         acquire_single_instance()  # dua bot yang sama-sama getUpdates akan saling tabrak (HTTP 409)
     bot = Bot(args)
+    if args.team_test:
+        bot.safe_scan()
+        bot.team_daily("Uji tim analis")
+        bot.worker.shutdown(wait=True)
+        return
     bot.run()
+    bot.worker.shutdown(wait=True)
     if args.dry_run and bot.result is not None:
         for f in (tb.fmt_status(bot.result, bot.info), tb.fmt_bias(bot.result), tb.fmt_news(bot.result)):
             bot.tg.send(None, f)

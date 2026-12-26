@@ -35,6 +35,35 @@ Slippage dihitung terhadap harga rencana (positif = lebih buruk): entry terhadap
 R nyata = (exit − fill) × arah ÷ risiko rencana. Data tersimpan di `reports/forward_test_journal.csv`.
 `/rekap` juga menampilkan hasil simulasi bot pada periode yang sama sebagai pembanding.
 
+## Tim analis AI (tahap 2a) — hanya informatif
+Setiap notifikasi setup dan ringkasan harian mendapat **balasan susulan** dari tim (10–60 detik kemudian):
+
+| Anggota | Isi | Sumber fakta |
+|---|---|---|
+| 📊 Analis pasar | tren H4/H1/M15, posisi harga vs zona, volatilitas | CSV MT5 (`macro_context.market_facts`) |
+| 📰 Analis news & makro | rilis ekonomi 48 jam ke depan dan arti yield/real yield/dolar untuk emas | FRED (DGS10, DFII10, T10YIE, DTWEXBGS), kalender CPI, FOMC, rilis FRED, klaim mingguan |
+| 📓 Penulis jurnal | evaluasi setiap trade tutup (demo via `/exit`, juga simulasi bot) dengan satu hipotesis yang bisa diuji | snapshot konteks saat sinyal + hasil |
+
+Perintah: `/analisa` (analisa sekarang), `/pelajaran` (5 evaluasi terakhir).
+
+Aturan keselamatan:
+- Semua angka dihitung oleh kode; model hanya merangkai kalimat. Kalimat yang memuat angka di luar fakta **dibuang otomatis**
+  (`llm.drop_unverified_sentences`), dan jumlahnya ditampilkan.
+- Prompt melarang saran beli/jual/entry/exit atau mengubah SL/TP. Tim tidak bisa mengubah sinyal.
+- Catatan tim disimpan di `reports/agent_journal.jsonl` sebagai bahan pelatih mingguan (tahap 2c).
+  Hipotesis hanya bahan riset; aturan berubah hanya lewat backtest dan versi beku baru.
+
+Konfigurasi `.env` (endpoint kompatibel OpenAI, default 9router):
+```
+LLM_BASE_URL=http://localhost:20128/v1   # default 9router; Ollama: http://localhost:11434/v1
+LLM_MODEL=analist                        # nama model/combo
+LLM_API_KEY=...                          # disimpan sendiri, tidak di-commit
+LLM_MAX_CALLS_DAY=60                     # batas panggilan per hari
+LLM_ENABLED=1                            # 0 = matikan tim
+```
+Uji tanpa mengirim ke Telegram: `python .\scripts\telegram_bot.py --once --dry-run --no-mt5 --team-test`.
+9router dan model di combo `analist` bisa berganti-ganti; nama model yang menjawab ditampilkan di setiap analisa.
+
 ## Menyala otomatis (Task Scheduler)
 Task **XAU Telegram Bot** menjalankan `scripts/run_bot.ps1` saat Anda login ke Windows. Skrip ini menyalakan ulang bot
 60 detik setelah berhenti atau crash. Log ada di `reports/telegram_bot.log`. Hanya satu bot yang bisa berjalan
