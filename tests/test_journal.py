@@ -73,6 +73,6 @@ def test_summary_and_verdict():
     assert s["expectancy_R"] == pytest.approx(0.0) and s["max_dd_R"] == pytest.approx(2.0)
     assert s["median_slippage"] == pytest.approx(0.05)  # 5x0.05, 3x0.15, 1x0.30
     v = verdict(s, {"min_trades_primary": 60, "min_duration_weeks": 12}, "2027-01-30")
-    assert any("5/60" in x for x in v) and any("❌ expectancy" in x for x in v)
-    assert any("✅ median slippage" in x for x in v) and any("durasi" in x for x in v)
-    assert not any("STOP" in x for x in v)
+    assert any("5 dari 60" in x for x in v) and any("❌ Rata-rata per trade" in x for x in v)
+    assert any("✅ Slippage tengah" in x for x in v) and any("Lama uji" in x for x in v)
+    assert not any("BERHENTI" in x for x in v)

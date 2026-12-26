@@ -40,7 +40,7 @@ def test_new_setup_notifies_once_then_on_status_change():
     assert tb.diff_events(_result([_setup("PENDING")]), state) == []
     ev = tb.diff_events(_result([_setup("TRIGGERED pada candle 2026-12-22 13:10")]), state)
     assert [(e["kind"], e["notify"]) for e in ev] == [("TRIGGERED", True)]
-    assert "SL: <b>3578.0</b>" in tb.format_event(_result(), ev[0])
+    assert "Stop loss: <b>3578.0</b>" in tb.format_event(_result(), ev[0])
 
 
 def test_filtered_logged_but_not_notified():
@@ -75,11 +75,22 @@ def test_formatters_escape_and_warn_bias():
     res = _result([_setup("PENDING")])
     res["warnings"] = ["a < b & c"]
     st = tb.fmt_status(res, {"last_scan_utc": "now", "last_update": "OK"})
-    assert "a &lt; b &amp; c" in st and "MENUNGGU LONG" in st
-    assert "BULL" in tb.fmt_bias(res)
+    assert "a &lt; b &amp; c" in st and "Menunggu: BUY STOP di 3585.2" in st
+    assert "mungkin muncul" in tb.fmt_bias(res)
     res["bias"]["h1"]["ema20_vs_ema50"] = "BEAR"
     assert "tidak ada entry" in tb.fmt_bias(res)
-    assert "FOMC berikutnya" in tb.fmt_news(res)
+    assert "FOMC (The Fed) berikutnya: Kam 28 Jan 02:00 WIB" in tb.fmt_news(res)
+
+
+def test_setup_message_is_plain_and_local_time():
+    res = _result([_setup("PENDING")])
+    m = tb.fmt_setup(res, "primary", _setup("PENDING"))
+    assert "SINYAL BELI" in m and "Pasang <b>BUY STOP</b> di <b>3585.2</b>" in m
+    assert "turun di bawah 3580.0" in m and "25 menit" in m and "4 jam" in m
+    assert "Sel 22 Des 20:00 WIB" in m
+    gone = tb.fmt_setup(res, "primary", _setup("EXPIRED"))
+    assert "KEDALUWARSA" in gone and "Hapus order" in gone
+    assert tb.local("2026-12-28 13:30+00:00") == "Sen 28 Des 20:30 WIB"
 
 
 def test_prune_keeps_newest():

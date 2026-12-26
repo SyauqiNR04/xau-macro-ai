@@ -224,43 +224,43 @@ class Bot:
             return "\n\n" + risk.format_assessment(a, tb.esc)
         except Exception as e:  # penilaian risiko tidak boleh mengganggu sinyal
             traceback.print_exc()
-            return f"\n\n🛡 Manajer risiko gagal menilai: {tb.esc(type(e).__name__)}"
+            return f"\n\n🛡 Penilaian risiko tidak tersedia ({tb.esc(type(e).__name__)})"
 
     def risk_text(self) -> str:
         import csv as _csv
         rows = list(_csv.DictReader(open(RISK_SHADOW, encoding="utf-8"))) if RISK_SHADOW.exists() else []
         rep_ = risk.shadow_report(rows, self.journal.rows)
-        lines = ["🛡 <b>Manajer risiko — mode bayangan</b>",
-                 "Penilaian hanya dicatat, tidak memblokir sinyal. Dibandingkan dengan R nyata dari /exit."]
+        lines = ["🛡 <b>Penilaian risiko vs hasil nyata</b>",
+                 "Apakah sinyal yang dinilai berisiko memang lebih sering rugi?"]
         for role, r in rep_.items():
-            lines.append(f"\n<b>{tb.esc(role)}</b>: {r['assessed']} sinyal dinilai, {r['pending']} belum selesai")
+            lines.append(f"\n<b>{tb.ROLE_NAME.get(role, role)}</b>: {r['assessed']} dinilai, {r['pending']} belum selesai")
             for k, g in r["groups"].items():
                 if g["n"]:
-                    lines.append(f"• {risk.ICON[k]} {k}: {g['n']} trade, rata-rata {g['mean_R']:+.2f}R, menang {g['win_rate']:.0%}")
-        lines.append("\n<i>Butuh puluhan trade per kelompok sebelum perbedaannya berarti. "
-                     "Faktor baru boleh jadi filter lewat versi beku baru, bukan di tengah forward test.</i>")
+                    lines.append(f"• {risk.ICON[k]} {risk.LABEL[k]}: {g['n']} trade, rata-rata {g['mean_R']:+.2f}R, "
+                                 f"menang {g['win_rate']:.0%}")
+        lines.append("\n<i>Perlu puluhan trade per kelompok sebelum bisa disimpulkan. Selama uji, semua sinyal tetap diambil.</i>")
         return "\n".join(lines)
 
     # --- pelatih mingguan & peneliti (tahap 2c) -----------------------------------------
-    def weekly_facts_text(self) -> str:
+    def weekly_facts(self) -> dict:
         crit = yaml.safe_load((ROOT / "frozen_strategies.yaml").read_text(encoding="utf-8"))["forward_test"]
-        w = coach.weekly_facts(journal_rows=self.journal.rows, signal_rows=coach.read_csv_rows(LOG),
-                               shadow_rows=coach.read_csv_rows(RISK_SHADOW), agent_records=self.agent_journal.read(),
-                               crit=crit, now_utc=now_utc())
-        return coach.weekly_text(w)
+        return coach.weekly_facts(journal_rows=self.journal.rows, signal_rows=coach.read_csv_rows(LOG),
+                                  shadow_rows=coach.read_csv_rows(RISK_SHADOW), agent_records=self.agent_journal.read(),
+                                  crit=crit, now_utc=now_utc())
 
     def team_weekly(self, reply_to: int | None = None, with_research: bool = True) -> None:
-        facts = self.weekly_facts_text()
+        w = self.weekly_facts()
+        facts, summary = coach.weekly_text(w), coach.weekly_html(w, tb.esc)
         if not self.team_on:
-            self.tg.send(self.chat_id, "🏋 <b>Rekap mingguan (fakta)</b>\n" + tb.esc(facts), reply_to=reply_to)
+            self.tg.send(self.chat_id, summary, reply_to=reply_to)
             return
 
         def job():
             a = self.team.weekly(facts)
             self.agent_journal.append({"type": "weekly", "logged_utc": str(now_utc().floor("s")), "facts": facts,
                                        "text": a["text"], "model": a["model"], "error": a["error"]})
-            msg = self.tg.send(self.chat_id, "🏋 <b>Rekap mingguan (fakta)</b>\n" + tb.esc(facts) + "\n\n"
-                               + format_team("Evaluasi pelatih mingguan", [a], tb.esc), reply_to=reply_to)
+            msg = self.tg.send(self.chat_id, summary + "\n\n" + format_team("Catatan pelatih", [a], tb.esc),
+                               reply_to=reply_to)
             if with_research:
                 self._research_job(msg)
         self.submit(job)
@@ -274,9 +274,9 @@ class Bot:
         new = self.backlog.add_from_text(a["text"], stamp, a["model"]) if a["text"] else []
         self.agent_journal.append({"type": "research", "logged_utc": stamp, "facts": facts, "text": a["text"],
                                    "model": a["model"], "error": a["error"], "new_ideas": [b["title"] for b in new]})
-        extra = (f"\n\n<i>{len(new)} ide baru masuk backlog riset (reports/research_backlog.jsonl). "
-                 "Ide hanya diuji di data development; strategi beku tidak berubah.</i>") if new else ""
-        self.tg.send(self.chat_id, format_team("Usulan peneliti untuk v4", [a], tb.esc) + extra, reply_to=reply_to)
+        extra = (f"\n\n📥 {len(new)} ide baru disimpan. Lihat dengan /riset daftar. "
+                 "<i>Ide hanya diuji di data lama; strategi yang sedang diuji tidak berubah.</i>") if new else ""
+        self.tg.send(self.chat_id, format_team("Ide dari peneliti", [a], tb.esc) + extra, reply_to=reply_to)
 
     def team_research(self, reply_to: int | None = None) -> None:
         if not self.team_on:
@@ -287,9 +287,12 @@ class Bot:
     def backlog_text(self) -> str:
         items = self.backlog.read()
         if not items:
-            return "🔬 Backlog riset masih kosong. Peneliti menulis usulan setiap rekap mingguan atau lewat /riset."
-        lines = ["🔬 <b>Backlog riset v4</b> (hanya diuji di data development)"]
-        lines += [f"{i}. [{tb.esc(b['status'])}] {tb.esc(b['title'])}" for i, b in enumerate(items[-15:], 1)]
+            return "🔬 Belum ada ide riset. Peneliti menulis ide setiap Sabtu atau lewat /riset."
+        icon = {"usulan": "💡", "ditolak": "❌", "tidak layak": "🚫", "kandidat v4": "⭐"}
+        lines = ["🔬 <b>Daftar ide riset</b>"]
+        lines += [f"{icon.get(b['status'], '•')} {tb.esc(b['title'])} — <i>{tb.esc(b['status'])}</i>"
+                  for b in items[-15:]]
+        lines.append("\n💡 usulan · ⭐ lolos uji · ❌ gagal uji · 🚫 tidak layak diuji")
         return "\n".join(lines)
 
     def scan(self) -> None:
@@ -299,7 +302,7 @@ class Bot:
                 self.info["last_update"] = f"OK {added}"
             except Exception as e:  # MT5 tertutup / belum login: tetap pindai data yang ada
                 self.info["last_update"] = f"GAGAL: {e}"
-                self.warn_once(f"Update MT5 gagal: {e}. Pastikan MT5 terbuka dan sudah login.")
+                self.warn_once(f"Data dari MT5 tidak bisa diambil ({e}). Pastikan MT5 terbuka dan sudah login ke akun demo.")
         self.result = run_scan(self.args.slippage, self.args.lookback_hours)
         t = now_utc()
         self.info["last_scan_utc"] = str(t.floor("s"))
@@ -319,12 +322,13 @@ class Bot:
             if ev["type"] == "setup" and ev["kind"] in ("PENDING", "TRIGGERED"):
                 mode = self.result["strategies"][ev["role"]]["mode"]
                 r = self.journal.register_signal(ev["key"], ev["role"], mode, ev["item"], stamp)
-                text += (f"\n🆔 <b>#{r['id']}</b> — setelah entry di demo: <code>/fill HARGA {r['id']}</code>"
-                         f" | tidak diambil: <code>/skip {r['id']}</code>")
+                text += (f"\n\n🆔 <b>Sinyal #{r['id']}</b>\n"
+                         f"Sudah terisi? kirim <code>/fill HARGA {r['id']}</code>\n"
+                         f"Tidak diambil? kirim <code>/skip {r['id']}</code>")
                 if not self.journal_has_risk(ev["key"]):
                     text += self.risk_assess(ev, r["id"], stamp)
             elif ev["type"] == "setup" and self.journal.by_key(ev["key"]):
-                text += f"\n🆔 #{self.journal.by_key(ev['key'])['id']}"
+                text += f"\n🆔 Sinyal #{self.journal.by_key(ev['key'])['id']}"
             msg_id = self.tg.send(self.chat_id, text)
             if ev["type"] == "setup" and ev["kind"] in ("PENDING", "TRIGGERED"):
                 self.team_signal(ev, self.journal.by_key(ev["key"])["id"], msg_id)
@@ -376,7 +380,7 @@ class Bot:
             self.tg.send(self.chat_id, tb.HELP)
             return
         if cmd == "/mingguan":
-            msg_id = self.tg.send(self.chat_id, "🏋 Pelatih sedang menyusun rekap 7 hari terakhir...")
+            msg_id = self.tg.send(self.chat_id, "🏋 Menyusun rekap 7 hari terakhir, tunggu sebentar...")
             self.team_weekly(reply_to=msg_id, with_research=False)
             return
         if cmd == "/riset":
@@ -384,7 +388,7 @@ class Bot:
             if args_ and args_[0].lower() == "daftar":
                 self.tg.send(self.chat_id, self.backlog_text())
                 return
-            msg_id = self.tg.send(self.chat_id, "🔬 Peneliti sedang menyusun usulan (bisa 10-60 detik)...")
+            msg_id = self.tg.send(self.chat_id, "🔬 Peneliti sedang mencari ide, tunggu sebentar (10–60 detik)...")
             self.team_research(reply_to=msg_id)
             return
         if cmd == "/risiko":
@@ -395,9 +399,9 @@ class Bot:
             return
         if cmd == "/analisa":
             if self.result is None:
-                self.tg.send(self.chat_id, "Belum ada hasil scan. Tunggu candle M5 berikutnya.")
+                self.tg.send(self.chat_id, "Bot baru menyala, data belum siap. Coba lagi dalam 5 menit.")
                 return
-            msg_id = self.tg.send(self.chat_id, "🧠 Tim analis sedang menulis (bisa 10-60 detik)...")
+            msg_id = self.tg.send(self.chat_id, "🧠 Tim AI sedang menulis, tunggu sebentar (10–60 detik)...")
             self.team_daily("Analisa sesuai permintaan", reply_to=msg_id)
             return
         if cmd in ("/fill", "/exit", "/skip", "/jurnal", "/rekap"):
@@ -406,7 +410,7 @@ class Bot:
         if cmd not in ("/status", "/bias", "/news"):
             return
         if self.result is None:
-            self.tg.send(self.chat_id, "Belum ada hasil scan. Tunggu candle M5 berikutnya.")
+            self.tg.send(self.chat_id, "Bot baru menyala, data belum siap. Coba lagi dalam 5 menit.")
             return
         text = {"/status": lambda: tb.fmt_status(self.result, self.info),
                 "/bias": lambda: tb.fmt_bias(self.result),
@@ -418,18 +422,21 @@ class Bot:
         try:
             if cmd == "/fill":
                 if not args:
-                    return "Format: /fill HARGA [ID] [SPREAD]"
+                    return "Cara pakai: <code>/fill HARGA ID</code>\nContoh: <code>/fill 2650.45 3</code>"
                 id_ = args[1] if len(args) > 1 else None
                 spread = float(args[2]) if len(args) > 2 else None
                 r = self.journal.fill(float(args[0].replace(",", ".")), stamp, id_, spread)
                 self.journal.save()
-                return (f"✅ #{r['id']} {r['direction']} fill {r['fill_price']} (trigger {r['trigger_price']}, "
-                        f"slippage entry {float(r['entry_slippage']):+.3f})\n"
-                        f"SL {r['stop_loss']} | TP {r['take_profit']}\n"
-                        f"Saat tutup: <code>/exit HARGA sl|tp|time|manual {r['id']}</code>")
+                slip = float(r["entry_slippage"])
+                return (f"✅ <b>Sinyal #{r['id']} tercatat terisi</b> di {r['fill_price']}\n"
+                        f"Harga order {r['trigger_price']} → selisih (slippage) {slip:+.3f} USD"
+                        f" {'(lebih buruk dari order)' if slip > 0 else '(sama/lebih baik)'}\n"
+                        f"🛑 SL {r['stop_loss']} · 🎯 TP {r['take_profit']}\n\n"
+                        f"Saat posisi tutup kirim: <code>/exit HARGA sl {r['id']}</code> "
+                        f"(ganti sl dengan tp / time / manual sesuai penyebab)")
             if cmd == "/exit":
                 if not args:
-                    return "Format: /exit HARGA [sl|tp|time|manual] [ID]"
+                    return "Cara pakai: <code>/exit HARGA sl|tp|time|manual ID</code>\nContoh: <code>/exit 2658.70 tp 3</code>"
                 reason = args[1] if len(args) > 1 and not args[1].isdigit() else "manual"
                 id_ = next((a for a in args[1:] if a.isdigit()), None)
                 r = self.journal.exit(float(args[0].replace(",", ".")), stamp, reason, id_)
@@ -437,23 +444,32 @@ class Bot:
                 self.team_postmortem(r["role"], f"{r['direction']} fill {r['fill_price']} exit {r['exit_price']} "
                                      f"({r['exit_reason']}), {float(r['R']):+.2f}R, slippage entry {r['entry_slippage']}",
                                      r["signal_key"], r.get("fill_time_utc"), f"akun demo #{r['id']}")
-                slip = f", slippage exit {float(r['exit_slippage']):+.3f}" if r["exit_slippage"] != "" else ""
-                return f"{'✅' if float(r['R']) > 0 else '❌'} #{r['id']} ditutup {r['exit_reason']} @ {r['exit_price']}: <b>{float(r['R']):+.2f}R</b>{slip}"
+                slip = f" · slippage keluar {float(r['exit_slippage']):+.3f} USD" if r["exit_slippage"] != "" else ""
+                R_ = float(r["R"])
+                why = {"sl": "stop loss", "tp": "take profit", "time": "batas waktu", "manual": "ditutup manual"}.get(
+                    r["exit_reason"], r["exit_reason"])
+                return (f"{'✅ <b>UNTUNG</b>' if R_ > 0 else '❌ <b>RUGI</b>'} — sinyal #{r['id']} ditutup di {r['exit_price']} ({why})\n"
+                        f"Hasil: <b>{R_:+.2f}R</b>{slip}\n"
+                        f"<i>Penulis jurnal AI akan mengirim evaluasi singkat. Lihat total di /rekap.</i>")
             if cmd == "/skip":
                 id_ = args[0] if args and args[0].isdigit() else None
                 note = " ".join(args[1:] if id_ else args)
                 r = self.journal.skip(stamp, id_, note)
                 self.journal.save()
-                return f"⏭ #{r['id']} dicatat tidak diambil."
+                return f"⏭ Sinyal #{r['id']} dicatat <b>tidak diambil</b>." + (f" Alasan: {tb.esc(note)}" if note else "")
             if cmd == "/jurnal":
                 rows = self.journal.rows[-8:]
                 if not rows:
-                    return "Jurnal masih kosong. ID muncul di setiap notifikasi setup."
-                lines = ["<b>Jurnal forward test (8 terakhir)</b>"]
+                    return "Jurnal masih kosong. Nomor sinyal (#ID) muncul di setiap pesan sinyal."
+                st = {"SIGNAL": "⏳ belum dicatat", "FILLED": "🟢 terbuka", "CLOSED": "✔️ selesai",
+                      "SKIPPED": "⏭ dilewati", "NOT_TRIGGERED": "⚪ tidak terpicu"}
+                lines = ["📒 <b>Jurnal (8 terakhir)</b>"]
                 for r in rows:
-                    extra = f" fill {r['fill_price']}" if r.get("fill_price") else ""
-                    extra += f" → {r['exit_price']} {r['exit_reason']} {float(r['R']):+.2f}R" if r.get("R") else ""
-                    lines.append(f"#{r['id']} {r['mode']} {r['direction']} {r['status']}{extra}")
+                    extra = f" · isi {r['fill_price']}" if r.get("fill_price") else ""
+                    extra += f" → {r['exit_price']} = <b>{float(r['R']):+.2f}R</b>" if r.get("R") else ""
+                    who = "utama" if r["role"] == "primary" else "pembanding"
+                    lines.append(f"#{r['id']} {who} {tb.DIR_ID.get(r['direction'], r['direction'])} — "
+                                 f"{st.get(r['status'], r['status'])}{extra}")
                 return "\n".join(lines)
             return self.rekap()
         except ValueError as e:
@@ -463,32 +479,34 @@ class Bot:
         les = self.agent_journal.lessons(5)
         if not les:
             return "Belum ada evaluasi trade. Evaluasi ditulis otomatis setiap trade tutup."
-        lines = ["📓 <b>5 evaluasi terakhir dari penulis jurnal</b>"]
+        lines = ["📓 <b>Pelajaran dari 5 trade terakhir</b>"]
         for r in les:
-            lines.append(f"\n<b>{tb.esc(r['label'])}</b> ({tb.esc(r['logged_utc'])}) — {tb.esc(r['outcome'])}\n"
-                         f"{tb.esc(r['text'] or r['error'] or '')}")
-        lines.append("\n<i>Hipotesis hanya bahan riset; aturan berubah hanya lewat backtest dan versi beku baru.</i>")
+            lines.append(f"\n<b>{tb.esc(r['label'])}</b> · {tb.local(r['logged_utc'])}\n<i>{tb.esc(r['outcome'])}</i>\n"
+                         f"{tb.esc(r['text'] or 'Evaluasi tidak tersedia.')}")
+        lines.append("\n<i>Pelajaran ini bahan riset; aturan trading tidak berubah selama uji.</i>")
         return "\n".join(lines)
 
     def rekap(self) -> str:
         crit = yaml.safe_load((ROOT / "frozen_strategies.yaml").read_text(encoding="utf-8"))["forward_test"]
         sim = pd.read_csv(LOG) if LOG.exists() else pd.DataFrame(columns=["role", "kind", "R", "logged_at_utc"])
-        lines = ["<b>Rekap forward test (akun demo)</b>"]
+        lines = ["📊 <b>Rekap forward test (akun demo)</b>"]
         for role in ("primary", "secondary"):
             s = summarize(self.journal.rows, role)
-            label = {"primary": "v3 (utama)", "secondary": "intraday (pembanding)"}[role]
-            lines.append(f"\n<b>{label}</b>: {s['signals']} sinyal, {s['closed']} tutup, {s['open']} terbuka, "
+            label = tb.ROLE_NAME[role]
+            lines.append(f"\n<b>{label}</b>\n{s['signals']} sinyal · {s['closed']} selesai · {s['open']} terbuka · "
                          f"{s['skipped']} dilewati")
             if s["closed"]:
-                lines.append(f"Total {s['total_R']:+.2f}R, win rate {s['win_rate']:.0%}")
+                lines.append(f"Hasil: <b>{s['total_R']:+.2f}R</b> · menang {s['win_rate']:.0%} · "
+                             f"rata-rata {s['expectancy_R']:+.3f}R per trade")
             ss = sim[(sim["role"] == role) & (sim["kind"] == "trade")]
             if s["first_fill_utc"] is not None:
                 ss = ss[ss["logged_at_utc"] >= s["first_fill_utc"]]
             if len(ss):
-                lines.append(f"Simulasi bot pada periode sama: {len(ss)} trade, {ss['R'].sum():+.2f}R")
+                lines.append(f"Hitungan bot (pembanding): {len(ss)} trade, {ss['R'].sum():+.2f}R")
             if role == "primary":
+                lines.append("\n<b>Syarat lulus uji</b>")
                 lines += verdict(s, crit, now_utc())
-        lines.append("\n<i>Kriteria ditetapkan sebelum forward test (frozen_strategies.yaml).</i>")
+        lines.append("\n<i>Syarat ditetapkan sebelum uji dimulai dan tidak diubah.</i>")
         return "\n".join(lines)
 
     def safe_scan(self) -> None:

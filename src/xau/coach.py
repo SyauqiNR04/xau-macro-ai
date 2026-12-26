@@ -123,6 +123,31 @@ def weekly_text(w: dict) -> str:
     return "\n".join(L)
 
 
+def weekly_html(w: dict, esc) -> str:
+    """Ringkasan mingguan yang mudah dibaca (untuk Telegram)."""
+    names = {"primary": "Strategi utama (v3)", "secondary": "Strategi pembanding (intraday)"}
+    L = ["📅 <b>Rekap minggu ini</b>"]
+    for role, r in w["roles"].items():
+        c = r["cumulative"]
+        L.append(f"\n<b>{names[role]}</b>")
+        L.append(f"• Sinyal: {r['signals']} (diambil {r['filled']}, dilewati {r['skipped']}, tidak terpicu {r['not_triggered']})")
+        if r["unrecorded"]:
+            L.append(f"• ⚠️ {r['unrecorded']} sinyal <b>belum dicatat</b> — kirim /fill atau /skip")
+        L.append(f"• Hasil nyata: {r['closed']} trade, {_fmt(r['sum_R'], unit='R')}"
+                 + (f", menang {r['win_rate']:.0%}" if r["win_rate"] is not None else ""))
+        L.append(f"• Hitungan bot: {r['sim_closed']} trade, {_fmt(r['sim_sum_R'], unit='R')}")
+        if r["median_slippage"] is not None:
+            L.append(f"• Slippage tengah: {r['median_slippage']:.3f} USD")
+        rv = r["risk_verdicts"]
+        if sum(rv.values()):
+            L.append(f"• Cek risiko: 🟢 {rv['SETUJU']} · 🟡 {rv['RAGU']} · 🔴 {rv['TOLAK']}")
+        L.append(f"• Sejak awal uji: {c['closed']} trade, {_fmt(c['total_R'], unit='R')}")
+    if w["roles"]["primary"]["criteria"]:
+        L.append("\n<b>Syarat lulus (strategi utama)</b>")
+        L += [esc(x) for x in w["roles"]["primary"]["criteria"]]
+    return "\n".join(L)
+
+
 def research_facts(*, agent_records, dev_summary_rows, journal_rows, backlog) -> str:
     L = ["Aturan: strategi beku tidak boleh diubah selama forward test. Holdout 2025 ke atas disegel. "
          "Ide baru hanya boleh diuji di data development 2020-2024, lalu dibekukan sebagai versi baru dan "

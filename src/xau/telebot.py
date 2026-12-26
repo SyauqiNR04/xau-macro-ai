@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import csv
 import html
+import os
 from pathlib import Path
+
+import pandas as pd
 
 DISCLAIMER = "<i>Uji DEMO. Bukan saran finansial.</i>"
 LOG_COLUMNS = ["logged_at_utc", "frozen_id", "role", "mode", "kind", "key", "direction", "status",
@@ -36,122 +39,196 @@ def failed_checks(setup: dict) -> list[str]:
     return [k for k, v in setup.get("checks", {}).items() if not v]
 
 
+ROLE_NAME = {"primary": "Strategi utama (v3)", "secondary": "Strategi pembanding (intraday)"}
+DIR_ID = {"LONG": "BELI", "SHORT": "JUAL"}
+ZONE_ID = {"SUPPORT": "support (lantai harga)", "RESISTANCE": "resistance (atap harga)"}
+TZ_NAME = os.getenv("BOT_TZ_LABEL", "WIB")
+TZ = os.getenv("BOT_TZ", "Asia/Jakarta")
+HARI = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
+
+
+def local(ts, with_day: bool = True) -> str:
+    """Waktu UTC -> jam lokal (default WIB), mis. 'Sen 28 Des 20:30 WIB'."""
+    if ts in (None, "", "None"):
+        return "-"
+    try:
+        t = pd.Timestamp(ts)
+        t = (t.tz_localize("UTC") if t.tzinfo is None else t).tz_convert(TZ)
+    except (ValueError, TypeError):
+        return esc(ts)
+    bulan = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"][t.month - 1]
+    day = f"{HARI[t.weekday()]} {t.day} {bulan} " if with_day else ""
+    return f"{day}{t:%H:%M} {TZ_NAME}"
+
+
 def _label(result: dict, role: str) -> str:
-    s = result["strategies"][role]
-    return f"{esc(s['mode'])} ({esc(s.get('role_label', role))})"
+    return ROLE_NAME.get(role, esc(result["strategies"][role].get("role_label", role)))
+
+
+def _dur(m5_candles) -> str:
+    m = 5 * int(m5_candles)
+    return f"{m} menit" if m < 60 else (f"{m // 60} jam" if m % 60 == 0 else f"{m // 60} jam {m % 60} menit")
+
+
+def _lot_line(risk_per_oz: float) -> str | None:
+    """Contoh ukuran lot untuk aturan uji (risiko % saldo demo), hanya jika BOT_DEMO_BALANCE diisi di .env."""
+    try:
+        bal = float(os.getenv("BOT_DEMO_BALANCE", "") or 0)
+        pct = float(os.getenv("BOT_RISK_PCT", "1") or 1)
+        size = float(os.getenv("BOT_CONTRACT_OZ", "100") or 100)
+    except ValueError:
+        return None
+    if bal <= 0 or not risk_per_oz:
+        return None
+    lot = bal * pct / 100 / (risk_per_oz * size)
+    return f"📐 Lot uji ({pct:g}% dari saldo demo {bal:,.0f}): ±{lot:.2f} lot"
 
 
 def fmt_setup(result: dict, role: str, setup: dict) -> str:
     kind = status_kind(setup["status"])
-    o = setup["order"]
-    icon = {"PENDING": "🟡", "TRIGGERED": "🟢", "INVALIDATED": "⚪", "EXPIRED": "⚪", "BLOCKED": "🟠"}.get(kind, "•")
-    lines = [f"{icon} <b>{STATUS_ID.get(kind, kind)}</b> — {setup['direction']} XAUUSD",
-             f"Strategi: {_label(result, role)}",
-             f"Candle sinyal (UTC): {esc(setup['signal_candle_utc'])}",
-             f"Zona {esc(setup['zone']['kind'])}: {setup['zone']['low']} – {setup['zone']['high']}"
-             f" ({setup['zone']['pivots']} pivot, {setup['zone']['timeframes']} TF)"]
+    o, z, d = setup["order"], setup["zone"], setup["direction"]
+    act = DIR_ID.get(d, d)
+    head = {"PENDING": f"🟡 <b>SINYAL {act} — tunggu harga</b>",
+            "TRIGGERED": f"🟢 <b>ORDER {act} TERPICU — posisi berjalan</b>",
+            "INVALIDATED": f"⚪ <b>SINYAL {act} BATAL</b>",
+            "EXPIRED": f"⚪ <b>SINYAL {act} KEDALUWARSA</b>",
+            "BLOCKED": f"🟠 <b>SINYAL {act} DIBLOKIR</b>"}.get(kind, f"• <b>{esc(kind)}</b>")
+    lines = [head, f"{_label(result, role)} · XAUUSD"]
     if kind in ("PENDING", "TRIGGERED"):
-        lines += [f"Order: <b>{esc(o['type'])}</b> @ {o['trigger_price']}",
-                  f"Entry est: {o['entry_est']} | SL: <b>{o['stop_loss']}</b> | TP: <b>{o['take_profit']}</b>",
-                  f"Risiko: {o['risk_usd_per_oz']} USD/oz",
-                  f"Batalkan bila harga menembus {o['cancel_if_price_crosses']}; berlaku {o['valid_for_m5_candles']} candle M5",
-                  f"Tahan maks {o['max_hold_m5_candles']} candle M5"
-                  + (f"; tutup paksa {o['force_close_utc'][0]:02d}:{o['force_close_utc'][1]:02d} UTC" if o.get("force_close_utc") else "")]
-    if kind == "BLOCKED":
-        lines.append(esc(setup["status"]))
+        lines += ["",
+                  "📌 <b>Yang dilakukan di MT5 demo</b>" if kind == "PENDING" else "📌 <b>Posisi</b>",
+                  f"Pasang <b>{esc(o['type'])}</b> di <b>{o['trigger_price']}</b>" if kind == "PENDING"
+                  else f"Entry sekitar <b>{o['entry_est']}</b>",
+                  f"🛑 Stop loss: <b>{o['stop_loss']}</b>",
+                  f"🎯 Take profit: <b>{o['take_profit']}</b>"]
+        lot = _lot_line(o["risk_usd_per_oz"])
+        if lot:
+            lines.append(lot)
+        lines += ["", "⏳ <b>Aturan</b>"]
+        if kind == "PENDING":
+            lines.append(f"• Batalkan order jika harga {'turun di bawah' if d == 'LONG' else 'naik di atas'} "
+                         f"{o['cancel_if_price_crosses']}, atau belum kena dalam {_dur(o['valid_for_m5_candles'])}")
+        close = f"; tutup paksa {o['force_close_utc'][0]:02d}:{o['force_close_utc'][1]:02d} UTC" if o.get("force_close_utc") else ""
+        lines.append(f"• Tahan paling lama {_dur(o['max_hold_m5_candles'])}{close}")
+        lines += ["", "ℹ️ <b>Rincian</b>",
+                  f"• Alasan: harga di zona {ZONE_ID.get(z['kind'], esc(z['kind']))} {z['low']}–{z['high']}"
+                  f" (disentuh {z['pivots']}x, terlihat di {z['timeframes']} timeframe)",
+                  f"• Jarak ke stop loss: {o['risk_usd_per_oz']} USD per oz (= 1R)",
+                  f"• Candle sinyal: {local(setup['signal_candle_utc'])}"]
+    elif kind in ("INVALIDATED", "EXPIRED"):
+        why = "harga menembus sisi lain zona" if kind == "INVALIDATED" else "order tidak kena dalam batas waktu"
+        lines += [f"Alasan: {why}.", "👉 Hapus order yang masih terpasang di MT5 (jika ada)."]
+    elif kind == "BLOCKED":
+        lines += [f"Alasan: {esc(setup['status'].split(':', 1)[-1].strip())}", "👉 Jangan pasang order untuk sinyal ini."]
     lines.append(DISCLAIMER)
     return "\n".join(lines)
 
 
 def fmt_trade_closed(result: dict, role: str, t: dict) -> str:
-    icon = "✅" if (t["R"] or 0) > 0 else "❌"
-    return "\n".join([f"{icon} <b>POSISI DITUTUP ({esc(t['exit_reason'])})</b> — {t['direction']} XAUUSD",
-                      f"Strategi: {_label(result, role)}",
-                      f"Entry {t['entry']} ({esc(t['entry_time_utc'])}) → exit {t['exit']} ({esc(t['exit_time_utc'])})",
-                      f"Hasil simulasi: <b>{t['R']:+.2f}R</b> (slippage asumsi)",
-                      "Catat harga fill nyata di akun demo untuk mengukur slippage.", DISCLAIMER])
+    r = t["R"] or 0
+    head = "✅ <b>SIMULASI: TRADE UNTUNG</b>" if r > 0 else "❌ <b>SIMULASI: TRADE RUGI</b>"
+    why = {"SL": "kena stop loss", "TP": "kena take profit", "TIME": "batas waktu tahan habis",
+           "EOD": "tutup paksa akhir sesi"}.get(t["exit_reason"], esc(t["exit_reason"]))
+    return "\n".join([head, f"{_label(result, role)} · {DIR_ID.get(t['direction'], t['direction'])} XAUUSD",
+                      f"Hasil: <b>{r:+.2f}R</b> ({why})",
+                      f"Entry {t['entry']} ({local(t['entry_time_utc'], False)}) → keluar {t['exit']} ({local(t['exit_time_utc'], False)})",
+                      "",
+                      "👉 Kalau Anda ikut, catat harga keluar nyata: <code>/exit HARGA sl|tp|time ID</code>",
+                      "<i>Ini hitungan bot dengan slippage asumsi; hasil nyata Anda bisa sedikit beda.</i>", DISCLAIMER])
+
+
+def _trend(v: str) -> str:
+    return "naik ▲" if v == "BULL" else "turun ▼"
 
 
 def fmt_bias(result: dict) -> str:
     b = result["bias"]
-    arrow = {"BULL": "▲", "BEAR": "▼"}
-    lines = [f"<b>Bias XAUUSD</b> (candle M5 terakhir {esc(result['last_closed_m5_open_utc'])} UTC)",
-             f"Harga: {b['close']}",
-             f"H4: EMA50 vs EMA200 {arrow[b['h4']['ema50_vs_ema200']]} {b['h4']['ema50_vs_ema200']}, "
-             f"close vs EMA50 {arrow[b['h4']['close_vs_ema50']]}",
-             f"H1: EMA20 vs EMA50 {arrow[b['h1']['ema20_vs_ema50']]} {b['h1']['ema20_vs_ema50']}, "
-             f"close vs EMA20 {arrow[b['h1']['close_vs_ema20']]}",
-             f"M15: EMA20 vs EMA50 {arrow[b['m15']['ema20_vs_ema50']]} {b['m15']['ema20_vs_ema50']}, "
-             f"close vs EMA20 {arrow[b['m15']['close_vs_ema20']]}"]
-    if b["h4"]["ema50_vs_ema200"] == "BEAR" or b["h1"]["ema20_vs_ema50"] == "BEAR":
-        lines.append("Strategi beku hanya LONG dengan tren H4 &amp; H1 naik: saat ini kemungkinan besar tidak ada entry.")
+    h4, h1, m15 = b["h4"]["ema50_vs_ema200"], b["h1"]["ema20_vs_ema50"], b["m15"]["ema20_vs_ema50"]
+    lines = [f"🧭 <b>Arah pasar XAUUSD</b> · harga {b['close']}",
+             f"<i>data sampai {local(result['last_closed_m5_open_utc'])}</i>", "",
+             f"• Tren besar (H4): <b>{_trend(h4)}</b>",
+             f"• Tren menengah (H1): <b>{_trend(h1)}</b>",
+             f"• Tren pendek (M15): <b>{_trend(m15)}</b>", ""]
+    if h4 == "BULL" and h1 == "BULL":
+        lines.append("✅ Kesimpulan: tren H4 dan H1 naik — sinyal BELI <b>mungkin muncul</b>.")
+    else:
+        lines.append("⏸ Kesimpulan: strategi hanya BELI saat tren H4 dan H1 naik — "
+                     "saat ini <b>kemungkinan besar tidak ada entry</b>.")
     zones = result.get("nearby_zones") or []
     if zones:
-        lines.append("Zona terdekat:")
+        lines += ["", "📍 Zona terdekat:"]
         for z in zones[:4]:
             lo, hi = z.get("low", z.get("zone_low")), z.get("high", z.get("zone_high"))
-            lines.append(f"• {esc(z.get('kind', z.get('zone_kind', '?')))} {lo} – {hi}")
+            k = z.get("kind", z.get("zone_kind", "?"))
+            lines.append(f"• {ZONE_ID.get(k, esc(k))}: {lo}–{hi}")
+    lines.append(f"\n<i>Rincian: H4 {'EMA50 di atas' if h4 == 'BULL' else 'EMA50 di bawah'} EMA200; "
+                 f"H1 & M15 memakai EMA20 vs EMA50.</i>")
     return "\n".join(lines)
 
 
 def fmt_news(result: dict) -> str:
     news = result.get("upcoming_news_48h_utc") or []
-    lines = ["<b>News yang dipakai strategi (48 jam ke depan, UTC)</b>"]
-    lines += [f"• {esc(x)}" for x in news] or ["• tidak ada CPI/NFP"]
-    lines.append(f"FOMC berikutnya: {esc(result.get('next_fomc_utc'))}")
-    lines.append("<i>Hanya CPI, NFP (estimasi) dan FOMC yang dipakai filter. News lain belum.</i>")
+    lines = ["📰 <b>Jadwal berita penting (48 jam)</b>"]
+    lines += [f"• CPI/NFP: {local(x)}" for x in news] or ["• Tidak ada CPI/NFP dalam 48 jam"]
+    lines.append(f"• FOMC (The Fed) berikutnya: {local(result.get('next_fomc_utc'))}")
+    lines.append("\n<i>Bot otomatis tidak memberi sinyal di sekitar jadwal ini. "
+                 "Berita lain dibahas di /analisa.</i>")
     return "\n".join(lines)
 
 
 def fmt_status(result: dict, scan_info: dict) -> str:
-    lines = [f"<b>Status bot</b> — frozen {esc(result['frozen_id'])}",
-             f"Scan terakhir: {esc(scan_info.get('last_scan_utc'))}",
-             f"Data M5 terakhir: {esc(result['last_closed_m5_open_utc'])} UTC",
-             f"Update MT5: {esc(scan_info.get('last_update'))}"]
+    lines = ["📋 <b>Status bot</b>",
+             f"Scan terakhir: {local(scan_info.get('last_scan_utc'))}",
+             f"Data terakhir: {local(result['last_closed_m5_open_utc'])}"]
+    upd = str(scan_info.get("last_update") or "")
+    lines.append("MT5: ✅ tersambung" if upd.startswith("OK") else f"MT5: ⚠️ {esc(upd or 'belum dicek')}")
     for role, s in result["strategies"].items():
         t = s["today"]
-        lim = f"/{t['max_trades_day']}" if t["max_trades_day"] else ""
-        lines.append(f"\n<b>{_label(result, role)}</b>: trade hari ini {t['trades']}{lim}, R tertutup {t['realized_R_closed']:+.2f}")
+        lim = f" dari maks {t['max_trades_day']}" if t["max_trades_day"] else ""
+        lines += ["", f"<b>{_label(result, role)}</b>",
+                  f"Hari ini: {t['trades']} trade{lim}, hasil {t['realized_R_closed']:+.2f}R"]
         if s.get("day_blocked"):
             lines.append(f"⛔ {esc(s['day_blocked'])}")
         for tr in s.get("trades_today", []):
             if tr["open"]:
-                lines.append(f"• TERBUKA {tr['direction']} entry {tr['entry']} SL {tr['stop_loss']} TP {tr['take_profit']}"
-                             f" (sementara {tr['unrealized_R']:+.2f}R)")
+                lines.append(f"🟢 Posisi {DIR_ID.get(tr['direction'], tr['direction'])} terbuka: entry {tr['entry']}, "
+                             f"SL {tr['stop_loss']}, TP {tr['take_profit']} (saat ini {tr['unrealized_R']:+.2f}R)")
         active = [x for x in s["setups"] if status_kind(x["status"]) == "PENDING"]
         for x in active:
-            lines.append(f"• MENUNGGU {x['direction']} {x['order']['type']} @ {x['order']['trigger_price']}")
+            lines.append(f"🟡 Menunggu: {x['order']['type']} di {x['order']['trigger_price']}")
         if not active and not any(tr["open"] for tr in s.get("trades_today", [])):
-            lines.append("• tidak ada setup aktif")
+            lines.append("Tidak ada sinyal aktif.")
     for w in result.get("warnings", []):
-        lines.append(f"⚠️ {esc(w)}")
+        lines.append(f"\n⚠️ {esc(w)}")
     return "\n".join(lines)
 
 
 def fmt_daily(result: dict) -> str:
-    parts = ["☀️ <b>Ringkasan harian</b>", fmt_bias(result), "", fmt_news(result)]
+    parts = ["☀️ <b>Ringkasan pagi</b>", "", fmt_bias(result), "", fmt_news(result)]
     for w in result.get("warnings", []):
         parts.append(f"⚠️ {esc(w)}")
     parts.append(DISCLAIMER)
     return "\n".join(parts)
 
 
-HELP = ("<b>Bot sinyal XAUUSD (strategi beku, uji demo)</b>\n"
-        "/status — setup aktif, posisi, batas harian\n"
-        "/bias — arah tren H4/H1/M15 dan zona terdekat\n"
-        "/news — CPI/NFP/FOMC yang dipakai filter\n"        "/analisa — analisa tim AI sekarang (pasar + news/makro)\n"
-        "/pelajaran — 5 evaluasi trade terakhir dari penulis jurnal\n"
-        "/risiko — rekap manajer risiko (mode bayangan) vs hasil nyata\n"
-        "/mingguan — rekap 7 hari + evaluasi pelatih (otomatis tiap Sabtu)\n"
-        "/riset — usulan ide v4 dari peneliti; /riset daftar — lihat backlog\n"
-        "\n<b>Jurnal demo</b>\n"
-        "/fill HARGA [ID] [SPREAD] — catat fill nyata\n"
-        "/exit HARGA [sl|tp|time|manual] [ID] — catat exit nyata\n"
-        "/skip [ID] [alasan] — sinyal tidak diambil\n"
-        "/jurnal — 8 catatan terakhir\n"
-        "/rekap — hasil forward test vs kriteria lulus\n"
-        "/help — bantuan\n"
-        "Bot tidak membuka order. Entry dilakukan manual di akun demo.")
+HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
+        "Bot hanya memberi tahu; order dipasang manual di MT5 demo.\n"
+        "\n<b>Cek pasar</b>\n"
+        "/status — sinyal aktif dan posisi hari ini\n"
+        "/bias — arah tren dan zona terdekat\n"
+        "/news — jadwal berita penting\n"
+        "/analisa — penjelasan tim AI tentang pasar &amp; berita\n"
+        "\n<b>Catat trade (penting!)</b>\n"
+        "/fill HARGA ID — order Anda terisi di harga ini\n"
+        "/exit HARGA sl|tp|time ID — posisi ditutup\n"
+        "/skip ID — sinyal tidak diambil\n"
+        "/jurnal — catatan terakhir · /rekap — hasil vs syarat lulus\n"
+        "\n<b>Evaluasi</b>\n"
+        "/risiko — penilaian risiko vs hasil nyata\n"
+        "/pelajaran — evaluasi trade terakhir\n"
+        "/mingguan — rekap 7 hari (otomatis tiap Sabtu)\n"
+        "/riset — ide strategi berikutnya · /riset daftar — backlog\n"
+        "\n<i>R = kelipatan risiko. +1R = untung sebesar jarak stop loss; −1R = rugi sebesar itu.</i>")
 
 
 def diff_events(result: dict, state: dict) -> list[dict]:
