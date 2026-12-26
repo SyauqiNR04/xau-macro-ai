@@ -126,3 +126,34 @@ Uji di trade development 2020–2024 (`python .\scripts\eval_risk_shadow.py`, ha
 (CI 90% −0.35 s/d −0.04), sedangkan SETUJU vs sisanya +0.15R (CI −0.02 s/d +0.32). Pada intraday tidak
 ada perbedaan yang jelas. Karena banyak faktor diuji sekaligus, ini hanya petunjuk. Faktor baru boleh
 menjadi filter lewat versi beku baru dan forward test sendiri, bukan di tengah forward test ini.
+
+## Pelatih mingguan & peneliti — tahap 2c
+
+Dua agent AI tambahan (`src/xau/coach.py` untuk fakta, peran di `src/xau/analysts.py`). Keduanya hanya
+memberi informasi dan tidak mengubah strategi beku.
+
+- **🏋 Pelatih mingguan**: setiap **Sabtu** setelah jam ringkasan harian (default 06:00 UTC), bot mengirim
+  rekap 7 hari yang dihitung kode:
+  - sinyal yang diambil, dilewati, tidak terpicu, dan **belum dicatat**
+  - hasil nyata dibanding simulasi bot, serta slippage
+  - verdict manajer risiko
+  - progres kriteria forward test
+  - hipotesis dari penulis jurnal
+
+  Setelah itu pelatih menulis evaluasi dan satu fokus perbaikan proses. Rekap bisa diminta kapan saja dengan `/mingguan`.
+- **🔬 Peneliti**: setelah rekap Sabtu, atau saat diminta lewat `/riset`, peneliti mengubah hipotesis dan
+  diagnostik development (`reports/risk_shadow_dev_summary.csv`) menjadi maksimal 3 ide v4 beserta cara
+  mengujinya. Ide baru disimpan ke `reports/research_backlog.jsonl` berstatus `usulan`. Untuk melihat
+  backlog, pakai `/riset daftar`.
+
+Ide di backlog **hanya boleh diuji di data development 2020–2024**. Ide yang terbukti dibekukan sebagai
+versi baru dan diuji forward tersendiri. Holdout tetap disegel. Catatan pelatih dan peneliti disimpan di
+`reports/agent_journal.jsonl` (tipe `weekly` dan `research`).
+
+Uji tanpa mengirim pesan ke Telegram:
+
+```powershell
+.\.venv\Scripts\python .\scripts\telegram_bot.py --once --dry-run --no-mt5 --weekly-test
+```
+
+Mode `--dry-run` menulis ke file `*.dryrun.*` tersendiri, jadi jurnal dan backlog asli tidak tersentuh.

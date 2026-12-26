@@ -42,6 +42,7 @@ from xau.improve import fomc_times  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from xau.mt5_feed import update_raw  # noqa: E402
 from xau import risk  # noqa: E402
+from xau import coach  # noqa: E402
 
 STATE = ROOT / "reports" / "telegram_bot_state.json"
 LOG = ROOT / "reports" / "forward_test_signals.csv"
@@ -50,6 +51,8 @@ LOCK = ROOT / "reports" / "telegram_bot.lock"
 AGENT_JOURNAL = ROOT / "reports" / "agent_journal.jsonl"
 MACRO_CACHE = ROOT / "reports" / "macro_cache.json"
 RISK_SHADOW = ROOT / "reports" / "risk_shadow.csv"
+BACKLOG = ROOT / "reports" / "research_backlog.jsonl"
+RISK_DEV_SUMMARY = ROOT / "reports" / "risk_shadow_dev_summary.csv"
 CPI_CAL = ROOT / "data" / "processed" / "cpi_release_calendar.csv"
 
 
@@ -131,6 +134,7 @@ class Bot:
         self.agent_journal = AgentJournal(AGENT_JOURNAL)
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tim-analis")
         self._cal_cache = (None, [])
+        self.backlog = coach.Backlog(BACKLOG)
 
     # --- tim analis ---------------------------------------------------------------------
     def calendar(self, hours: float = 48) -> list[dict]:
@@ -237,6 +241,57 @@ class Bot:
                      "Faktor baru boleh jadi filter lewat versi beku baru, bukan di tengah forward test.</i>")
         return "\n".join(lines)
 
+    # --- pelatih mingguan & peneliti (tahap 2c) -----------------------------------------
+    def weekly_facts_text(self) -> str:
+        crit = yaml.safe_load((ROOT / "frozen_strategies.yaml").read_text(encoding="utf-8"))["forward_test"]
+        w = coach.weekly_facts(journal_rows=self.journal.rows, signal_rows=coach.read_csv_rows(LOG),
+                               shadow_rows=coach.read_csv_rows(RISK_SHADOW), agent_records=self.agent_journal.read(),
+                               crit=crit, now_utc=now_utc())
+        return coach.weekly_text(w)
+
+    def team_weekly(self, reply_to: int | None = None, with_research: bool = True) -> None:
+        facts = self.weekly_facts_text()
+        if not self.team_on:
+            self.tg.send(self.chat_id, "🏋 <b>Rekap mingguan (fakta)</b>\n" + tb.esc(facts), reply_to=reply_to)
+            return
+
+        def job():
+            a = self.team.weekly(facts)
+            self.agent_journal.append({"type": "weekly", "logged_utc": str(now_utc().floor("s")), "facts": facts,
+                                       "text": a["text"], "model": a["model"], "error": a["error"]})
+            msg = self.tg.send(self.chat_id, "🏋 <b>Rekap mingguan (fakta)</b>\n" + tb.esc(facts) + "\n\n"
+                               + format_team("Evaluasi pelatih mingguan", [a], tb.esc), reply_to=reply_to)
+            if with_research:
+                self._research_job(msg)
+        self.submit(job)
+
+    def _research_job(self, reply_to: int | None) -> None:
+        facts = coach.research_facts(agent_records=self.agent_journal.read(),
+                                     dev_summary_rows=coach.read_csv_rows(RISK_DEV_SUMMARY),
+                                     journal_rows=self.journal.rows, backlog=self.backlog.read())
+        a = self.team.research(facts)
+        stamp = str(now_utc().floor("s"))
+        new = self.backlog.add_from_text(a["text"], stamp, a["model"]) if a["text"] else []
+        self.agent_journal.append({"type": "research", "logged_utc": stamp, "facts": facts, "text": a["text"],
+                                   "model": a["model"], "error": a["error"], "new_ideas": [b["title"] for b in new]})
+        extra = (f"\n\n<i>{len(new)} ide baru masuk backlog riset (reports/research_backlog.jsonl). "
+                 "Ide hanya diuji di data development; strategi beku tidak berubah.</i>") if new else ""
+        self.tg.send(self.chat_id, format_team("Usulan peneliti untuk v4", [a], tb.esc) + extra, reply_to=reply_to)
+
+    def team_research(self, reply_to: int | None = None) -> None:
+        if not self.team_on:
+            self.tg.send(self.chat_id, "Tim analis dimatikan (LLM_ENABLED=0 atau --no-team).")
+            return
+        self.submit(self._research_job, reply_to)
+
+    def backlog_text(self) -> str:
+        items = self.backlog.read()
+        if not items:
+            return "🔬 Backlog riset masih kosong. Peneliti menulis usulan setiap rekap mingguan atau lewat /riset."
+        lines = ["🔬 <b>Backlog riset v4</b> (hanya diuji di data development)"]
+        lines += [f"{i}. [{tb.esc(b['status'])}] {tb.esc(b['title'])}" for i, b in enumerate(items[-15:], 1)]
+        return "\n".join(lines)
+
     def scan(self) -> None:
         if not self.args.no_mt5:
             try:
@@ -285,6 +340,11 @@ class Bot:
             msg_id = self.tg.send(self.chat_id, tb.fmt_daily(self.result))
             self.state["daily_sent"] = today
             self.team_daily("Analisa tim harian", reply_to=msg_id)
+        week = f"{t.isocalendar().year}-W{t.isocalendar().week:02d}"
+        if t.weekday() == 5 and t.hour >= self.args.daily_hour_utc and self.state.get("weekly_sent") != week:
+            # Sabtu: pasar tutup, rekap minggu yang baru selesai lalu usulan peneliti
+            self.state["weekly_sent"] = week
+            self.team_weekly()
         tb.prune_seen(self.state)
         save_state(self.state)
         n_set = sum(len(s["setups"]) for s in self.result["strategies"].values())
@@ -314,6 +374,18 @@ class Bot:
         cmd = (msg.get("text") or "").split()[0].split("@")[0].lower() if msg.get("text") else ""
         if cmd in ("/start", "/help"):
             self.tg.send(self.chat_id, tb.HELP)
+            return
+        if cmd == "/mingguan":
+            msg_id = self.tg.send(self.chat_id, "🏋 Pelatih sedang menyusun rekap 7 hari terakhir...")
+            self.team_weekly(reply_to=msg_id, with_research=False)
+            return
+        if cmd == "/riset":
+            args_ = (msg.get("text") or "").split()[1:]
+            if args_ and args_[0].lower() == "daftar":
+                self.tg.send(self.chat_id, self.backlog_text())
+                return
+            msg_id = self.tg.send(self.chat_id, "🔬 Peneliti sedang menyusun usulan (bisa 10-60 detik)...")
+            self.team_research(reply_to=msg_id)
             return
         if cmd == "/risiko":
             self.tg.send(self.chat_id, self.risk_text())
@@ -483,6 +555,7 @@ def main():
     ap.add_argument("--no-mt5", action="store_true", help="jangan update data dari MT5")
     ap.add_argument("--no-team", action="store_true", help="matikan tim analis AI")
     ap.add_argument("--team-test", action="store_true", help="kirim satu analisa tim sekarang lalu keluar")
+    ap.add_argument("--weekly-test", action="store_true", help="kirim rekap mingguan + usulan peneliti lalu keluar")
     ap.add_argument("--get-chat-id", action="store_true")
     ap.add_argument("--slippage", type=float, default=0.10)
     ap.add_argument("--lookback-hours", type=float, default=24.0)
@@ -493,12 +566,22 @@ def main():
         get_chat_id()
         return
     if args.dry_run:
-        global STATE, LOG
+        global STATE, LOG, AGENT_JOURNAL, BACKLOG, RISK_SHADOW
         STATE = STATE.with_name("telegram_bot_state.dryrun.json")
         LOG = LOG.with_name("forward_test_signals.dryrun.csv")
+        AGENT_JOURNAL = AGENT_JOURNAL.with_name("agent_journal.dryrun.jsonl")
+        BACKLOG = BACKLOG.with_name("research_backlog.dryrun.jsonl")
+        RISK_SHADOW = RISK_SHADOW.with_name("risk_shadow.dryrun.csv")
     if not args.once:
         acquire_single_instance()  # dua bot yang sama-sama getUpdates akan saling tabrak (HTTP 409)
     bot = Bot(args)
+    if args.weekly_test:
+        t = now_utc()
+        bot.state["weekly_sent"] = f"{t.isocalendar().year}-W{t.isocalendar().week:02d}"  # cegah kirim ganda
+        bot.safe_scan()
+        bot.team_weekly()
+        bot.worker.shutdown(wait=True)
+        return
     if args.team_test:
         bot.safe_scan()
         bot.team_daily("Uji tim analis")
