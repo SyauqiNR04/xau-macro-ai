@@ -43,6 +43,8 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from xau.mt5_feed import update_raw  # noqa: E402
 from xau import risk  # noqa: E402
 from xau import coach  # noqa: E402
+from xau import executor as ex  # noqa: E402
+from xau.mt5_feed import TERMINAL  # noqa: E402
 
 STATE = ROOT / "reports" / "telegram_bot_state.json"
 LOG = ROOT / "reports" / "forward_test_signals.csv"
@@ -135,6 +137,83 @@ class Bot:
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tim-analis")
         self._cal_cache = (None, [])
         self.backlog = coach.Backlog(BACKLOG)
+        # grup Telegram: admin = semua perintah; anggota lain hanya PUBLIC_CMDS
+        self.admins = {x.strip() for x in os.getenv("TELEGRAM_ADMIN_IDS", "").split(",") if x.strip()}
+        if not self.admins and self.chat_id and not self.chat_id.startswith("-"):
+            self.admins = {self.chat_id}  # chat pribadi: pemilik chat = admin
+        self._analisa_last = 0.0
+        # akun lain lewat chat pribadi: hanya yang diizinkan admin (TELEGRAM_VIEWER_IDS atau /izinkan)
+        self.env_viewers = {x.strip() for x in os.getenv("TELEGRAM_VIEWER_IDS", "").split(",") if x.strip()}
+        # eksekusi otomatis (khusus akun demo): hanya bila pengguna sendiri mengisi AUTO_TRADE=1 di .env
+        self.auto_on = os.getenv("AUTO_TRADE", "0").strip() == "1" and not args.no_mt5
+        roles = tuple(r.strip() for r in os.getenv("AUTO_ROLES", "primary,secondary").split(",") if r.strip())
+        self.auto_cfg = ex.AutoConfig(risk_pct=float(os.getenv("AUTO_RISK_PCT", "1")),
+                                      max_risk_pct=float(os.getenv("AUTO_MAX_RISK_PCT", "2")),
+                                      basis=os.getenv("AUTO_BASIS", "balance").strip().lower(),
+                                      dry_run=args.dry_run or os.getenv("AUTO_DRY_RUN", "0").strip() == "1",
+                                      roles=roles)
+
+    def viewers(self) -> set:
+        return self.env_viewers | set(self.state.get("viewers", {}))
+
+    # --- eksekusi otomatis ----------------------------------------------------------------
+    def broker(self):
+        return ex.Mt5Broker(TERMINAL, dry_run=self.auto_cfg.dry_run)
+
+    def auto_sync(self, events: list[dict]) -> None:
+        try:
+            with self.broker() as b:
+                msgs = ex.Executor(b, self.state, self.auto_cfg).sync(journal=self.journal, result=self.result,
+                                                                      events=events, now=now_utc())
+        except Exception as e:
+            traceback.print_exc()
+            self.warn_once(f"Eksekusi otomatis gagal dijalankan: {type(e).__name__}: {e}")
+            return
+        for m in msgs:
+            print("[auto] " + re.sub(r"<[^>]+>", "", m).replace("\n", " | "))
+            self.tg.send(self.chat_id, m)
+
+    def auto_text(self, arg: str | None) -> str:
+        st = self.state.setdefault("auto", {"orders": {}, "paused": False, "warned": []})
+        if arg in ("on", "off"):
+            st["paused"] = arg == "off"
+            save_state(self.state)
+            if not self.auto_on:
+                return "ℹ️ Saklar tersimpan, tetapi eksekusi otomatis belum aktif: isi <code>AUTO_TRADE=1</code> di .env lalu nyalakan ulang bot."
+            return ("⏸ <b>Eksekusi otomatis DIJEDA.</b> Sinyal baru tidak akan dipasang. Order/posisi yang sudah ada tetap "
+                    "dijaga (SL/TP, batas waktu) dan dicatat.\nLanjutkan dengan <code>/auto on</code>."
+                    if st["paused"] else "▶️ <b>Eksekusi otomatis LANJUT.</b> Sinyal baru akan dipasang otomatis.")
+        c = self.auto_cfg
+        lines = ["🤖 <b>Eksekusi otomatis</b>"]
+        if not self.auto_on:
+            lines.append("Status: <b>MATI</b> (isi <code>AUTO_TRADE=1</code> di .env untuk menyalakan; khusus akun demo).")
+        else:
+            lines.append("Status: " + ("<b>DIJEDA</b> (/auto on untuk lanjut)" if st.get("paused") else "<b>AKTIF</b>")
+                         + (" · <i>mode simulasi, tidak mengirim order</i>" if c.dry_run else ""))
+        lines.append(f"Strategi: {', '.join(tb.ROLE_NAME.get(r, r) for r in c.roles)}")
+        lines.append(f"Ukuran lot: risiko {c.risk_pct:g}% dari {'ekuitas' if c.basis == 'equity' else 'saldo'} per trade "
+                     f"(dihitung ulang tiap order → ikut naik/turun bersama saldo). Batas: lot minimum dipakai bila risikonya ≤ {c.max_risk_pct:g}%.")
+        lines.append("SL &amp; TP: persis dari sinyal strategi beku (TP 1,5R).")
+        try:
+            with self.broker() as b:
+                a, sy = b.account(), b.symbol()
+            lines.append(f"\n💼 Akun {'DEMO' if a['demo'] else '<b>REAL — eksekusi DITOLAK</b>'}: saldo {a['balance']:,.2f} {a['currency']}, "
+                         f"ekuitas {a['equity']:,.2f}")
+            lines.append("Algo Trading MT5: " + ("menyala ✅" if a["trade_allowed"] else "<b>mati</b> — nyalakan tombol Algo Trading di MT5"))
+            basis = a["equity"] if c.basis == "equity" else a["balance"]
+            for sl in (3.0, 4.0, 6.0):
+                z = ex.size_lot(basis, c.risk_pct, sl, sy["contract"], sy["vol_min"], sy["vol_step"], sy["vol_max"], c.max_risk_pct)
+                lines.append(f"• SL {sl:g} USD/oz → " + (f"{z['lot']} lot, risiko {z['risk_usd']} USD ({z['risk_pct']}%)"
+                                                       if not z["skip"] else f"dilewati: {z['skip']}"))
+        except Exception as e:
+            lines.append(f"\n⚠️ Tidak bisa membaca akun MT5: {tb.esc(str(e))}")
+        act = [(k, o) for k, o in st.get("orders", {}).items() if o.get("status") in ("pending", "open")]
+        lines.append("\n<b>Order/posisi aktif</b>: " + ("tidak ada" if not act else ""))
+        for k, o in act:
+            lines.append(f"• #{k} {tb.ROLE_NAME.get(o['role'], o['role'])}: {'menunggu terpicu' if o['status'] == 'pending' else 'posisi terbuka'}, "
+                         f"{o['volume']} lot, risiko {o['risk_usd']} USD")
+        lines.append("\n/auto off — jeda · /auto on — lanjut")
+        return "\n".join(lines)
 
     # --- tim analis ---------------------------------------------------------------------
     def calendar(self, hours: float = 48) -> list[dict]:
@@ -183,13 +262,14 @@ class Bot:
             self.tg.send(self.chat_id, format_team(title, ans, tb.esc), reply_to=reply_to)
         self.submit(job)
 
-    def team_daily(self, title: str, reply_to: int | None = None) -> None:
+    def team_daily(self, title: str, reply_to: int | None = None, chat: str | None = None) -> None:
+        chat = chat or self.chat_id
         if not self.team_on:
             if title.startswith("Analisa sesuai"):
-                self.tg.send(self.chat_id, "Tim analis dimatikan (LLM_ENABLED=0 atau --no-team).")
+                self.tg.send(chat, "Tim analis dimatikan (LLM_ENABLED=0 atau --no-team).")
             return
         fm, fn = self.team_facts()
-        self.submit(lambda: self.tg.send(self.chat_id, format_team(title, self.team.daily(fm, fn), tb.esc),
+        self.submit(lambda: self.tg.send(chat, format_team(title, self.team.daily(fm, fn), tb.esc),
                                          reply_to=reply_to))
 
     def team_postmortem(self, role: str, outcome: str, key: str | None, entry_utc: str | None, label: str) -> None:
@@ -328,9 +408,13 @@ class Bot:
             if ev["type"] == "setup" and ev["kind"] in ("PENDING", "TRIGGERED"):
                 mode = self.result["strategies"][ev["role"]]["mode"]
                 r = self.journal.register_signal(ev["key"], ev["role"], mode, ev["item"], stamp)
-                text += (f"\n\n🆔 <b>Sinyal #{r['id']}</b>\n"
-                         f"Sudah terisi? kirim <code>/fill HARGA {r['id']}</code>\n"
-                         f"Tidak diambil? kirim <code>/skip {r['id']}</code>")
+                if self.auto_on and ev["role"] in self.auto_cfg.roles and not self.state.get("auto", {}).get("paused"):
+                    text += (f"\n\n🆔 <b>Sinyal #{r['id']}</b>\n"
+                             f"🤖 Order dipasang otomatis oleh bot; terisi/tutup dicatat sendiri dari MT5.")
+                else:
+                    text += (f"\n\n🆔 <b>Sinyal #{r['id']}</b>\n"
+                             f"Sudah terisi? kirim <code>/fill HARGA {r['id']}</code>\n"
+                             f"Tidak diambil? kirim <code>/skip {r['id']}</code>")
                 if not self.journal_has_risk(ev["key"]):
                     text += self.risk_assess(ev, r["id"], stamp)
             elif ev["type"] == "setup" and self.journal.by_key(ev["key"]):
@@ -342,6 +426,8 @@ class Bot:
                 t_ = ev["item"]
                 self.team_postmortem(ev["role"], f"{t_['direction']} entry {t_['entry']} exit {t_['exit']} "
                                      f"({t_['exit_reason']}), {t_['R']:+.2f}R", None, t_["entry_time_utc"], "simulasi bot")
+        if self.auto_on:
+            self.auto_sync(events)
         self.journal.save()
         for w in self.result.get("warnings", []):
             self.warn_once(w)
@@ -377,11 +463,124 @@ class Bot:
         del warned[:-50]
         self.tg.send(self.chat_id, f"⚠️ {tb.esc(text)}")
 
+    PUBLIC_CMDS = ("/start", "/help", "/status", "/bias", "/news", "/analisa")
+    ANALISA_COOLDOWN_S = 600  # anggota non-admin: /analisa paling sering 1x per 10 menit (hemat kuota AI)
+
+    def note_unknown_chat(self, msg: dict) -> None:
+        """Catat ID chat yang belum dikenal ke log (untuk mengisi TELEGRAM_CHAT_ID dengan ID grup)."""
+        chat = msg.get("chat", {})
+        cid = str(chat.get("id"))
+        seen = self.state.setdefault("unknown_chats", [])
+        if cid in seen:
+            return
+        seen.append(cid)
+        del seen[:-20]
+        print(f"[grup] pesan dari chat yang belum terdaftar: id={cid} tipe={chat.get('type')} "
+              f"nama={chat.get('title') or chat.get('username')!r}. Isi TELEGRAM_CHAT_ID dengan id ini untuk memakainya.")
+
+    def handle_viewer(self, msg: dict) -> None:
+        """Chat pribadi akun lain. Balasan hanya ke chat orang itu sendiri; perintah terbatas."""
+        uid = str((msg.get("from") or {}).get("id"))
+        cid = str(msg["chat"]["id"])
+        text = msg.get("text") or ""
+        cmd = text.split()[0].split("@")[0].lower() if text else ""
+        allowed = uid in self.viewers() or "*" in self.env_viewers
+        if not allowed:
+            asked = self.state.setdefault("access_asked", [])
+            if uid in asked:
+                return
+            asked.append(uid)
+            del asked[:-50]
+            u = msg.get("from") or {}
+            name = " ".join(x for x in (u.get("first_name"), u.get("last_name")) if x) or "?"
+            uname = f" (@{u['username']})" if u.get("username") else ""
+            self.tg.send(cid, "🔒 Akun Anda belum diizinkan memakai bot ini. Permintaan akses sudah diteruskan ke admin.")
+            self.tg.send(self.chat_id, f"👤 <b>Permintaan akses</b> dari {tb.esc(name)}{tb.esc(uname)}, ID <code>{uid}</code>.\n"
+                                       f"Izinkan: <code>/izinkan {uid}</code> · abaikan bila tidak kenal.")
+            save_state(self.state)
+            return
+        if not cmd.startswith("/"):
+            self.tg.send(cid, "Kirim /help untuk melihat perintah yang bisa dipakai.")
+            return
+        if cmd in ("/start", "/help"):
+            self.tg.send(cid, tb.HELP_PUBLIC)
+            return
+        if cmd not in self.PUBLIC_CMDS:
+            self.tg.send(cid, "🔒 Perintah ini khusus admin. Kirim /help untuk melihat perintah yang bisa dipakai.")
+            return
+        if self.result is None:
+            self.tg.send(cid, "Bot baru menyala, data belum siap. Coba lagi dalam 5 menit.")
+            return
+        if cmd == "/analisa":
+            wait = self.ANALISA_COOLDOWN_S - (time.time() - self._analisa_last)
+            if wait > 0:
+                self.tg.send(cid, f"⏳ /analisa baru saja dipakai. Coba lagi dalam {int(wait // 60) + 1} menit.")
+                return
+            self._analisa_last = time.time()
+            msg_id = self.tg.send(cid, "🧠 Tim AI sedang menulis, tunggu sebentar (10–60 detik)...")
+            self.team_daily("Analisa sesuai permintaan", reply_to=msg_id, chat=cid)
+            return
+        self.tg.send(cid, {"/status": lambda: tb.fmt_status(self.result, self.info),
+                           "/bias": lambda: tb.fmt_bias(self.result),
+                           "/news": lambda: tb.fmt_news(self.result)}[cmd]())
+
+    def users_command(self, cmd: str, args: list[str]) -> str:
+        v = self.state.setdefault("viewers", {})
+        if cmd == "/pengguna":
+            ids = sorted(self.viewers())
+            if not ids:
+                return "👥 Belum ada akun lain yang diizinkan. Akun lain yang mengirim pesan ke bot akan muncul sebagai permintaan akses."
+            return "👥 <b>Akun yang diizinkan</b> (hanya /status /bias /news /analisa)\n" + "\n".join(
+                f"• <code>{i}</code>" + (" (dari .env)" if i in self.env_viewers else "") for i in ids) + \
+                "\n\nCabut: <code>/cabut ID</code>"
+        if not args or not args[0].lstrip("-").isdigit():
+            return f"Cara pakai: <code>{cmd} ID</code> (angka ID ada di pesan permintaan akses)."
+        uid = args[0]
+        if cmd == "/izinkan":
+            v[uid] = str(now_utc().floor("s"))
+            save_state(self.state)
+            self.tg.send(uid, "✅ Akses Anda sudah diizinkan. Kirim /help untuk melihat perintah.")
+            return f"✅ ID <code>{uid}</code> diizinkan (hanya /status /bias /news /analisa)."
+        v.pop(uid, None)
+        asked = self.state.setdefault("access_asked", [])
+        if uid in asked:
+            asked.remove(uid)
+        save_state(self.state)
+        note = " Catatan: ID ini juga ada di TELEGRAM_VIEWER_IDS (.env), hapus di sana juga." if uid in self.env_viewers else ""
+        return f"🚫 Akses ID <code>{uid}</code> dicabut.{note}"
+
     def handle(self, upd: dict) -> None:
         msg = upd.get("message") or {}
-        if str(msg.get("chat", {}).get("id")) != self.chat_id:
-            return  # abaikan chat lain
+        if msg.get("migrate_to_chat_id"):
+            print(f"[grup] grup berubah menjadi supergroup, ID baru: {msg['migrate_to_chat_id']} "
+                  f"(perbarui TELEGRAM_CHAT_ID)")
+        chat = msg.get("chat", {})
+        if str(chat.get("id")) != self.chat_id:
+            if chat.get("type") == "private":
+                self.handle_viewer(msg)
+            else:
+                self.note_unknown_chat(msg)
+            return  # chat lain tidak pernah melihat isi chat admin
         cmd = (msg.get("text") or "").split()[0].split("@")[0].lower() if msg.get("text") else ""
+        if not cmd.startswith("/"):
+            return
+        is_admin = str((msg.get("from") or {}).get("id")) in self.admins
+        if not is_admin:
+            if cmd in ("/start", "/help"):
+                self.tg.send(self.chat_id, tb.HELP_PUBLIC)
+                return
+            if cmd not in self.PUBLIC_CMDS:
+                self.tg.send(self.chat_id, "🔒 Perintah ini khusus admin. Kirim /help untuk melihat perintah yang bisa dipakai.",
+                             reply_to=msg.get("message_id"))
+                return
+            if cmd == "/analisa":
+                wait = self.ANALISA_COOLDOWN_S - (time.time() - self._analisa_last)
+                if wait > 0:
+                    self.tg.send(self.chat_id, f"⏳ /analisa baru saja dipakai. Coba lagi dalam {int(wait // 60) + 1} menit.",
+                                 reply_to=msg.get("message_id"))
+                    return
+        if cmd == "/analisa":
+            self._analisa_last = time.time()
         if cmd in ("/start", "/help"):
             self.tg.send(self.chat_id, tb.HELP)
             return
@@ -396,6 +595,14 @@ class Bot:
                 return
             msg_id = self.tg.send(self.chat_id, "🔬 Peneliti sedang mencari ide, tunggu sebentar (10–60 detik)...")
             self.team_research(reply_to=msg_id)
+            return
+        if cmd in ("/izinkan", "/cabut", "/pengguna"):
+            self.tg.send(self.chat_id, self.users_command(cmd, (msg.get("text") or "").split()[1:]))
+            return
+        if cmd in ("/auto", "/stop"):
+            a = (msg.get("text") or "").split()[1:]
+            arg = "off" if cmd == "/stop" else (a[0].lower() if a else None)
+            self.tg.send(self.chat_id, self.auto_text(arg))
             return
         if cmd == "/risiko":
             self.tg.send(self.chat_id, self.risk_text())

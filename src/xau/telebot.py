@@ -220,7 +220,7 @@ def fmt_daily(result: dict) -> str:
 
 
 HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
-        "Bot hanya memberi tahu; order dipasang manual di MT5 demo.\n"
+        "Order dipasang manual di MT5 demo, atau otomatis bila eksekusi otomatis dinyalakan (/auto).\n"
         "\n<b>Cek pasar</b>\n"
         "/status — sinyal aktif dan posisi hari ini\n"
         "/bias — arah tren dan zona terdekat\n"
@@ -231,12 +231,26 @@ HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
         "/exit HARGA sl|tp|time ID — posisi ditutup\n"
         "/skip ID — sinyal tidak diambil\n"
         "/jurnal — catatan terakhir · /rekap — hasil vs syarat lulus\n"
+        "\n<b>Eksekusi otomatis (khusus demo)</b>\n"
+        "/auto — status, saldo &amp; ukuran lot · /auto off — jeda · /auto on — lanjut · /stop — jeda\n"
+        "\n<b>Akun lain</b> (chat pribadi, hanya /status /bias /news /analisa)\n"
+        "/izinkan ID · /cabut ID · /pengguna — daftar akun\n"
         "\n<b>Evaluasi</b>\n"
         "/risiko — penilaian risiko vs hasil nyata\n"
         "/pelajaran — evaluasi trade terakhir\n"
         "/mingguan — rekap 7 hari (otomatis tiap Sabtu)\n"
         "/riset — ide strategi berikutnya · /riset daftar — backlog\n"
         "\n<i>R = kelipatan risiko. +1R = untung sebesar jarak stop loss; −1R = rugi sebesar itu.</i>")
+
+
+HELP_PUBLIC = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
+               "Akses terbatas: cek pasar dan analisa tim AI.\n"
+               "\n<b>Cek pasar</b>\n"
+               "/status — sinyal aktif dan posisi hari ini\n"
+               "/bias — arah tren dan zona terdekat\n"
+               "/news — jadwal berita penting\n"
+               "/analisa — penjelasan tim AI tentang pasar &amp; berita\n"
+               "\n<i>Hanya untuk belajar dan uji coba, bukan saran keuangan.</i>")
 
 
 def diff_events(result: dict, state: dict) -> list[dict]:

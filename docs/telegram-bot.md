@@ -157,3 +157,54 @@ Uji tanpa mengirim pesan ke Telegram:
 ```
 
 Mode `--dry-run` menulis ke file `*.dryrun.*` tersendiri, jadi jurnal dan backlog asli tidak tersentuh.
+
+## Eksekusi otomatis (khusus akun demo)
+
+Agar tidak ada sinyal yang terlewat selama forward test, bot dapat memasang order sendiri di MT5 **demo**.
+Defaultnya mati, dan baru aktif bila pengguna sendiri mengisi `AUTO_TRADE=1` di `.env` lalu menyalakan tombol **Algo Trading** di MT5.
+
+| Bagian | Aturan |
+|---|---|
+| Order | BUY STOP di harga trigger sinyal; SL dan TP persis dari strategi beku (TP 1,5R) |
+| Ukuran lot | `risiko% × saldo ÷ (jarak SL per oz × 100 oz)`, dibulatkan ke 0,01 terdekat, dihitung ulang setiap order. Lot ikut naik saat saldo naik (compounding) dan turun saat saldo turun |
+| Batas risiko | Lot minimum 0,01 hanya dipakai bila risikonya ≤ `AUTO_MAX_RISK_PCT` (default 2%); kalau lebih, sinyal dilewati dan dicatat |
+| Batal | Order dihapus saat sinyal batal, kedaluwarsa, atau diblokir aturan harian; order juga diberi waktu kedaluwarsa di broker |
+| Tutup waktu | Posisi ditutup saat batas waktu tahan habis (v3: 4 jam) atau jam tutup paksa intraday |
+| Jurnal | Fill, exit, slippage, dan R dicatat otomatis dari riwayat transaksi MT5 (`/fill` dan `/exit` tidak perlu) |
+| Pengaman | Menolak akun real; satu order/posisi per strategi; magic number per strategi (posisi manual tidak disentuh); `/auto off` atau `/stop` untuk menjeda |
+
+Di data backtest 2020–2024 (jarak SL median 3,7 USD/oz), saldo $1.000 dengan risiko 1% menghasilkan risiko nyata rata-rata 1,0% (0,67–1,53%) per trade, tanpa sinyal yang dilewati.
+
+Perintah: `/auto` (status, saldo, contoh lot), `/auto off`, `/auto on`, `/stop`.
+
+Bot hanya bisa mengakses **satu akun MT5**: akun yang sedang login di terminal MT5 laptop ini.
+Bot Telegram melayani satu chat (`TELEGRAM_CHAT_ID`), yang bisa berupa chat pribadi atau grup.
+
+## Akun lain lewat chat pribadi (disarankan)
+
+Chat admin tetap pribadi. Akun lain bisa mengirim pesan langsung ke bot dan hanya melihat balasan untuk dirinya sendiri.
+Mereka tidak pernah melihat isi chat admin, sinyal, jurnal, maupun saldo.
+
+1. Akun lain mengirim pesan apa saja ke bot. Bot menjawab "belum diizinkan" dan mengirim permintaan akses ke admin, berisi ID akun tersebut.
+2. Admin membalas `/izinkan ID`. Akun itu lalu bisa memakai `/status`, `/bias`, `/news`, dan `/analisa` (paling sering 1x per 10 menit, dihitung untuk semua akun lain bersama), plus `/help` versi singkat.
+3. `/pengguna` menampilkan daftar akun yang diizinkan; `/cabut ID` mencabut akses.
+
+Izin bisa juga ditulis tetap di `.env`: `TELEGRAM_VIEWER_IDS=ID1,ID2`. Isi `*` untuk mengizinkan siapa saja (tidak disarankan karena `/analisa` memakai kuota AI).
+
+## Grup Telegram (opsional)
+
+Sinyal, hasil trade, dan laporan eksekusi otomatis dikirim ke grup. Hak aksesnya:
+
+| Siapa | Perintah |
+|---|---|
+| Admin (`TELEGRAM_ADMIN_IDS`) | Semua perintah |
+| Anggota lain | `/status`, `/bias`, `/news`, `/analisa` (paling sering 1x per 10 menit), `/help` versi singkat |
+
+Cara memindahkan bot ke grup:
+1. Buat grup di Telegram, lalu tambahkan bot sebagai anggota.
+2. Kirim `/status` di grup. Bot belum menjawab, tetapi ID grup (angka negatif) tercatat di `reports/telegram_bot.log` dengan awalan `[grup]`.
+3. Isi `TELEGRAM_CHAT_ID` di `.env` dengan ID grup itu. `TELEGRAM_ADMIN_IDS` berisi ID akun Telegram Anda.
+4. Restart bot.
+
+Kalau grup berubah menjadi supergroup, ID-nya berganti. Log akan mencatat ID baru dengan awalan `[grup]`.
+Setelah pindah ke grup, chat pribadi dengan bot tidak dilayani lagi. Pesan eksekusi otomatis (lot, risiko dalam USD, saldo) ikut terlihat oleh semua anggota grup.
