@@ -44,6 +44,7 @@ from xau.mt5_feed import update_raw  # noqa: E402
 from xau import risk  # noqa: E402
 from xau import coach  # noqa: E402
 from xau import executor as ex  # noqa: E402
+from xau import health  # noqa: E402
 from xau.mt5_feed import TERMINAL  # noqa: E402
 
 STATE = ROOT / "reports" / "telegram_bot_state.json"
@@ -152,6 +153,47 @@ class Bot:
                                       basis=os.getenv("AUTO_BASIS", "balance").strip().lower(),
                                       dry_run=args.dry_run or os.getenv("AUTO_DRY_RUN", "0").strip() == "1",
                                       roles=roles)
+
+    # --- cek kesiapan perangkat -------------------------------------------------------------
+    def health_result(self) -> list[tuple]:
+        mt = health.mt5_status(TERMINAL) if not self.args.no_mt5 else {"open": None}
+        router = None
+        if self.team_on:
+            router = health.router_ok(os.getenv("LLM_BASE_URL") or "http://localhost:20128/v1",
+                                      os.getenv("LLM_API_KEY", "").strip())
+        return health.evaluate(power=health.power_on_ac(), mt5=mt, router=router, now=now_utc(),
+                               auto_on=self.auto_on, team_on=self.team_on)
+
+    def health_watch(self) -> None:
+        """Dipanggil tiap scan. Kirim cek saat bot menyala, saat ada yang berubah (bertahan 2 scan),
+        dan sekali sebelum pasar buka tiap Senin (Minggu 22:00 UTC = Senin 05:00 WIB)."""
+        res = self.health_result()
+        bad = ",".join(health.problems(res))
+        st = self.state.setdefault("health", {"bad": "", "pending": None})
+        t = now_utc()
+        week = f"{t.isocalendar().year}-W{t.isocalendar().week:02d}"
+        if not getattr(self, "_health_started", False):
+            self._health_started = True
+            st.update(bad=bad, pending=None)
+            self.tg.send(self.chat_id, health.format_check(res, "🔌 <b>Bot menyala — cek kesiapan</b>"))
+            return
+        if t.weekday() == 6 and t.hour >= 22 and st.get("preopen") != week:
+            st["preopen"] = week
+            self.tg.send(self.chat_id, health.format_check(res, "🌅 <b>Pasar segera buka — cek kesiapan</b>"))
+            st.update(bad=bad, pending=None)
+            return
+        if bad == st.get("bad"):
+            st["pending"] = None
+            return
+        if st.get("pending") != bad:  # tunggu 1 scan lagi agar gangguan sesaat tidak memicu pesan
+            st["pending"] = bad
+            return
+        prev = st.get("bad")
+        st.update(bad=bad, pending=None)
+        if bad:
+            self.tg.send(self.chat_id, health.format_check(res, "⚠️ <b>Ada yang belum siap</b>"))
+        elif prev:
+            self.tg.send(self.chat_id, health.format_check(res, "✅ <b>Semua siap lagi</b>"))
 
     def viewers(self) -> set:
         return self.env_viewers | set(self.state.get("viewers", {}))
@@ -596,6 +638,9 @@ class Bot:
             msg_id = self.tg.send(self.chat_id, "🔬 Peneliti sedang mencari ide, tunggu sebentar (10–60 detik)...")
             self.team_research(reply_to=msg_id)
             return
+        if cmd == "/cek":
+            self.tg.send(self.chat_id, health.format_check(self.health_result()))
+            return
         if cmd in ("/izinkan", "/cabut", "/pengguna"):
             self.tg.send(self.chat_id, self.users_command(cmd, (msg.get("text") or "").split()[1:]))
             return
@@ -728,6 +773,12 @@ class Bot:
         except Exception as e:
             traceback.print_exc()
             self.warn_once(f"Scan gagal: {type(e).__name__}: {e}")
+        try:
+            self.health_watch()
+            save_state(self.state)
+        except Exception as e:
+            traceback.print_exc()
+            print(f"cek kesiapan gagal: {type(e).__name__}: {e}")
 
     def run(self) -> None:
         self.safe_scan()
