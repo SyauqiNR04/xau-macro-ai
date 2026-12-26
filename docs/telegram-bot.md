@@ -208,3 +208,26 @@ Cara memindahkan bot ke grup:
 
 Kalau grup berubah menjadi supergroup, ID-nya berganti. Log akan mencatat ID baru dengan awalan `[grup]`.
 Setelah pindah ke grup, chat pribadi dengan bot tidak dilayani lagi. Pesan eksekusi otomatis (lot, risiko dalam USD, saldo) ikut terlihat oleh semua anggota grup.
+
+## Cek kesiapan dan penjaga
+
+Bot memeriksa perangkat secara berurutan dan mengirim langkah yang perlu dilakukan lewat Telegram:
+
+1. Laptop tersambung ke charger
+2. MT5 terbuka
+3. MT5 login ke akun demo, dan akun itu memang demo
+4. MT5 tersambung ke server broker
+5. Tombol Algo Trading menyala (dicek bila `AUTO_TRADE=1`)
+6. Data harga baru masuk (dicek hanya saat pasar buka)
+7. 9router berjalan (dicek bila tim AI aktif)
+
+Kapan pesan dikirim:
+- saat bot menyala, misalnya setelah laptop dihidupkan (🔌)
+- saat ada yang mati atau kembali normal, setelah kondisinya bertahan 2 kali cek berturut-turut, agar gangguan sesaat tidak memicu pesan (⚠️ / ✅)
+- setiap Senin pukul 05:00 WIB (Minggu 22:00 UTC), sebelum pasar buka (🌅)
+- kapan saja lewat `/cek`
+
+Bot tidak bisa mengirim pesan bila laptop mati, tidur, atau tidak tersambung internet.
+
+**Penjaga:** task "XAU Telegram Bot" di Task Scheduler punya pemicu tambahan setiap 5 menit, selain pemicu saat login.
+Pengaturan `IgnoreNew` mencegah dua bot berjalan bersamaan; bila bot mati, pemicu berikutnya menyalakannya lagi dalam paling lama 5 menit.
