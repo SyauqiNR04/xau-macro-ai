@@ -120,14 +120,30 @@ def test_macro_points_cause_and_effect():
     t = macro_points(MACRO, [])
     assert "• Yield 10Y: 4.84% → 5.02% (naik 0.18) → XAU 🔴 bear" in t
     assert "• Indeks dolar: 125.16 → 125.88 (naik 0.72) → XAU 🔴 bear" in t
-    assert "• Ekspektasi inflasi: 2.13% → 2.17% (naik 0.04) → XAU 🟢 sedikit bull" in t
-    assert "3 dari 4 faktor menekan emas" in t and "tidak ada di jadwal 48 jam" in t
+    assert "• Ekspektasi inflasi: 2.13% → 2.17% (naik 0.04) → 🟢 sedikit mendukung XAU, tetapi kalah oleh real yield yang naik" in t
+    assert "Kesimpulan: real yield dan dolar sama-sama naik → makro condong 🔴 bear" in t and "tidak ada di jadwal 48 jam" in t
     down = macro_points({"DGS10": {"value": 4.0, "chg_5obs": -0.1}, "DFII10": {"value": 2.0, "chg_5obs": 0.0},
                          "DTWEXBGS": {"error": "Timeout"}},
                         [{"event": "CPI (inflasi)", "time_utc": "2027-01-13 13:30:00+00:00", "impact": "tinggi"}])
     assert "4.10% → 4.00% (turun 0.10) → XAU 🟢 bull" in down and "tetap 2.00%" in down
     assert "CPI (inflasi): Rab 13 Jan 20:30 WIB → risiko gejolak tinggi" in down and "tidak ada di jadwal" not in down
     assert "arah makro tidak pasti" in macro_points({"error": "FRED_API_KEY kosong"}, [])
+
+
+def test_macro_conclusion_uses_real_yield_and_dollar():
+    def end(ry, dx, infl=0.05):
+        m = {k: {"value": 2.0, "chg_5obs": v} for k, v in (("DFII10", ry), ("DTWEXBGS", dx), ("T10YIE", infl)) if v is not None}
+        m["DGS10"] = {"value": 5.0, "chg_5obs": 0.5}      # yield nominal tidak ikut menentukan kesimpulan
+        return macro_points(m, [])
+    assert "sama-sama turun → makro condong 🟢 bull" in end(-0.1, -0.5)
+    assert "mendukung XAU, karena real yield ikut turun" in end(-0.1, -0.5)
+    assert "real yield naik, dolar turun → makro 🟡 campuran" in end(0.1, -0.5)
+    assert "real yield tetap, dolar naik → makro condong 🔴 bear" in end(0.0, 0.5)
+    assert "sama-sama tetap → makro ⚪ netral" in end(0.0, 0.0)
+    assert "real yield naik, dolar belum ada datanya → makro condong 🔴 bear" in end(0.1, None)
+    assert "Kesimpulan" not in end(None, None)
+    assert "tertahan oleh real yield yang turun" in end(-0.1, 0.5, infl=-0.05)
+    assert "kebutuhan pelindung nilai berkurang" in end(0.1, 0.5, infl=-0.05)
 
 
 def test_code_answers_not_labeled_as_ai():

@@ -195,6 +195,7 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 - Pesan tim ditulis sebagai poin sebab → akibat dengan nilai sebelum dan sesudah, misalnya `Yield 10Y: 4.84% → 5.02% (naik 0.18) → XAU 🔴 bear`.
 - Analis pasar dan makro sekarang **disusun oleh kode** (`src/xau/points.py`), karena AI sempat menulis "yield naik 5.02" padahal 5.02% adalah nilainya.
   Penulis jurnal, pelatih, dan peneliti tetap memakai AI dengan format poin yang diwajibkan.
+- Kesimpulan makro mengutamakan real yield dan dolar, dan poin inflasi menyebut alasannya.
 - Akun lain yang diizinkan menerima **notifikasi sinyal** (entry, SL, TP, batas batal, dan kabar batal) di chat pribadi mereka,
   tanpa lot, saldo, jurnal, atau laporan eksekusi. Bot tidak memasang order untuk mereka.
 

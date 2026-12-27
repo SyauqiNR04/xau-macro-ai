@@ -10,11 +10,9 @@ import pandas as pd
 from .telebot import local
 
 BULL, BEAR, MIXED = "🟢 bull", "🔴 bear", "🟡 campuran"
-# seri FRED -> (nama, satuan, efek ke emas bila naik, efek bila turun)
-MACRO_EFFECT = {"DGS10": ("Yield 10Y", "%", BEAR, BULL),
-                "DFII10": ("Real yield", "%", BEAR, BULL),
-                "DTWEXBGS": ("Indeks dolar", "", BEAR, BULL),
-                "T10YIE": ("Ekspektasi inflasi", "%", "🟢 sedikit bull", "🔴 sedikit bear")}
+# seri FRED -> (nama, satuan); naik = menekan emas, kecuali ekspektasi inflasi (lihat _inflation_effect)
+MACRO_NAME = {"DGS10": ("Yield 10Y", "%"), "DFII10": ("Real yield", "%"),
+              "DTWEXBGS": ("Indeks dolar", ""), "T10YIE": ("Ekspektasi inflasi", "%")}
 RISK_BY_IMPACT = {"tinggi": "risiko gejolak tinggi", "sedang": "risiko gejolak sedang"}
 VOLATILE_X_ATR_H4 = 2.0  # sama dengan ambang faktor volatil manajer risiko
 
@@ -79,20 +77,55 @@ def market_points(market: dict, setup: dict | None = None) -> str:
     return "\n".join(L + ["", f"Kesimpulan: {end}"])
 
 
+def _chg(macro: dict | None, sid: str) -> float | None:
+    m = (macro or {}).get(sid)
+    return m.get("chg_5obs") if isinstance(m, dict) and m.get("value") is not None else None
+
+
+def _inflation_effect(chg: float, real_yield: float | None) -> str:
+    """Inflasi naik mendukung emas (pelindung nilai) hanya bila suku bunga tidak naik lebih cepat (real yield)."""
+    if chg > 0:
+        if real_yield and real_yield > 0:
+            return "🟢 sedikit mendukung XAU, tetapi kalah oleh real yield yang naik"
+        if real_yield and real_yield < 0:
+            return "🟢 mendukung XAU, karena real yield ikut turun"
+        return "🟢 sedikit mendukung XAU sebagai pelindung nilai"
+    if real_yield and real_yield < 0:
+        return "🔴 sedikit menekan XAU, tetapi tertahan oleh real yield yang turun"
+    return "🔴 sedikit menekan XAU, karena kebutuhan pelindung nilai berkurang"
+
+
+def _macro_conclusion(real_yield: float | None, dollar: float | None) -> str | None:
+    """Hanya real yield dan dolar: yield 10Y = real yield + ekspektasi inflasi, jadi menghitung semuanya
+    berarti menghitung hal yang sama dua kali."""
+    if real_yield is None and dollar is None:
+        return None
+
+    def word(v):
+        return "belum ada datanya" if v is None else "naik" if v > 0 else "turun" if v < 0 else "tetap"
+    a, b = word(real_yield), word(dollar)
+    cause = f"real yield dan dolar sama-sama {a}" if a == b else f"real yield {a}, dolar {b}"
+    signs = {(v > 0) - (v < 0) for v in (real_yield, dollar) if v is not None} - {0}
+    if not signs:
+        return f"{cause} → makro ⚪ netral"
+    if len(signs) == 2:
+        return f"{cause} → makro {MIXED}"
+    return f"{cause} → makro condong {BEAR if signs == {1} else BULL}"
+
+
 def macro_points(macro: dict | None, calendar: list | None) -> str:
-    L, up, down, n = [], 0, 0, 0
-    for sid, (name, unit, if_up, if_down) in MACRO_EFFECT.items():
-        m = (macro or {}).get(sid)
-        if not isinstance(m, dict) or m.get("value") is None or m.get("chg_5obs") is None:
+    L = []
+    real_yield, dollar = _chg(macro, "DFII10"), _chg(macro, "DTWEXBGS")
+    for sid, (name, unit) in MACRO_NAME.items():
+        chg = _chg(macro, sid)
+        if chg is None:
             continue
-        n += 1
-        chg, val = m["chg_5obs"], m["value"]
+        val = macro[sid]["value"]
         if chg == 0:
             L.append(f"• {name}: tetap {val:.2f}{unit} → XAU ⚪ netral")
             continue
-        effect = if_up if chg > 0 else if_down
-        up, down = up + ("bull" in effect), down + ("bear" in effect)
-        L.append(f"• {name}: {val - chg:.2f}{unit} → {val:.2f}{unit} ({'naik' if chg > 0 else 'turun'} {abs(chg):.2f}) → XAU {effect}")
+        effect = _inflation_effect(chg, real_yield) if sid == "T10YIE" else f"XAU {BEAR if chg > 0 else BULL}"
+        L.append(f"• {name}: {val - chg:.2f}{unit} → {val:.2f}{unit} ({'naik' if chg > 0 else 'turun'} {abs(chg):.2f}) → {effect}")
     if L:
         L.insert(0, "Dibanding 5 data harian sebelumnya:")
     else:
@@ -102,12 +135,7 @@ def macro_points(macro: dict | None, calendar: list | None) -> str:
         L.append(f"• {e['event']}: {local(pd.Timestamp(e['time_utc']))} → {RISK_BY_IMPACT.get(e['impact'], 'risiko gejolak rendah')}")
     if not any(e["impact"] == "tinggi" for e in events):
         L.append("• CPI/NFP/PCE/GDP/FOMC: tidak ada di jadwal 48 jam → risiko kejutan rendah")
-    if n:
-        if down > up:
-            end = f"{down} dari {n} faktor menekan emas → makro condong {BEAR}"
-        elif up > down:
-            end = f"{up} dari {n} faktor mendukung emas → makro condong {BULL}"
-        else:
-            end = f"faktor pendukung dan penekan seimbang → makro {MIXED}"
+    end = _macro_conclusion(real_yield, dollar)
+    if end:
         L += ["", f"Kesimpulan: {end}"]
     return "\n".join(L)
