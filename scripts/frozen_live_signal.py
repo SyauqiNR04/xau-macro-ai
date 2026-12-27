@@ -50,7 +50,7 @@ def scan_mode(df, mode, events, slip, now_day):
         held = int(((t.exit_time - t.entry_time) / pd.Timedelta(minutes=5))) + 1
         # simulate_mode menutup posisi yang belum selesai di candle terakhir sebagai TIME: itu masih TERBUKA
         is_open = t.exit_reason == "TIME" and t.exit_time == last_time and held < mode.max_hold_bars
-        trades.append({"entry_time_utc": str(t.entry_time), "direction": "LONG" if int(t.direction) == 1 else "SHORT",
+        trades.append({"entry_time_utc": str(t.entry_time), "direction": t.direction,
                        "entry": round(float(t.entry), 3), "stop_loss": round(float(t.stop), 3),
                        "take_profit": round(float(t.target), 3), "open": bool(is_open),
                        "exit_time_utc": None if is_open else str(t.exit_time),
