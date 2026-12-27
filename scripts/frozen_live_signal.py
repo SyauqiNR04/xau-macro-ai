@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -128,6 +129,19 @@ def scan_mode(df, mode, events, slip, now_day):
     return out
 
 
+SELL_WATCH = replace(MODES["v3_reference"], name="sell_watch",
+                     improve={**MODES["v3_reference"].improve, "long_only": False},
+                     description="Pantauan SELL (cermin v3 saat H4 dan H1 turun); simulasi, tanpa order")
+
+
+def scan_sell_watch(df, events, slip, now_day) -> dict:
+    """Pantauan SELL: aturan v3 yang dicerminkan. Hasilnya disimpan di luar ``strategies``, jadi tidak pernah
+    sampai ke eksekutor, jurnal forward test, atau akun lain."""
+    sell = df.copy()
+    sell["signal"] = np.where(sell["signal"].to_numpy(int) == -1, -1, 0)
+    return scan_mode(sell, SELL_WATCH, events, slip, now_day)
+
+
 def run_scan(slippage: float = 0.10, lookback_hours: float = 24.0, write: bool = True) -> dict:
     """Pindai data M5 terbaru untuk semua strategi beku. Dipakai juga oleh bot Telegram."""
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
@@ -169,6 +183,10 @@ def run_scan(slippage: float = 0.10, lookback_hours: float = 24.0, write: bool =
         result["strategies"][role] = scan_mode(df, MODES[spec["mode"]], events, slippage, now_day)
     for role, spec in frozen["strategies"].items():
         result["strategies"][role]["role_label"] = spec.get("role", role)
+    try:
+        result["sell_watch"] = scan_sell_watch(df, events, slippage, now_day)
+    except Exception as e:  # pantauan tidak boleh mengganggu strategi beku
+        result["sell_watch"] = {"error": f"{type(e).__name__}: {e}"}
     if write:
         out = ROOT / d["reports_dir"] / "frozen_live_signal.json"
         out.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")

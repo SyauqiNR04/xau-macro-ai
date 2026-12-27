@@ -166,6 +166,16 @@ Uji tanpa mengirim pesan ke Telegram:
 
 Mode `--dry-run` menulis ke file `*.dryrun.*` tersendiri, jadi jurnal dan backlog asli tidak tersentuh.
 
+## Pantauan SELL (simulasi, tanpa order)
+
+Strategi beku hanya BELI, sehingga bot diam saat tren turun. Pantauan ini menunjukkan apa yang terjadi bila aturan v3 dicerminkan:
+H4 dan H1 turun, harga ditolak di resistance, lalu SELL STOP.
+
+- Pesan 👁 PANTAUAN SELL hanya dikirim ke admin. Akun lain tidak menerimanya.
+- **Tidak ada order yang dipasang.** Hasilnya tidak masuk jurnal, `/rekap`, atau kriteria forward test.
+- Catatan disimpan di `reports/sell_watch_signals.csv`; `/sell` menampilkan rekapnya.
+- Latar belakang: SELL tidak lulus uji 2020–2024 ([v4-follow-trend-research.md](v4-follow-trend-research.md)).
+
 ## Eksekusi otomatis (khusus akun demo)
 
 Agar tidak ada sinyal yang terlewat selama forward test, bot dapat memasang order sendiri di MT5 **demo**.

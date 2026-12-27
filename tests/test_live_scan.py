@@ -1,5 +1,6 @@
 """Pemindai live harus tetap jalan saat hari ini sudah ada trade (posisi terbuka maupun tertutup)."""
 import sys
+import types
 from pathlib import Path
 
 import pandas as pd
@@ -49,3 +50,58 @@ def test_scan_with_closed_trade_today():
 def test_buy_only_strategies_never_trade_sell():
     out = scan(frame(direction=-1))
     assert out["trades_today"] == [] and all(s["status"].startswith("FILTERED") for s in out["setups"])
+
+
+def test_sell_watch_finds_sell_and_ignores_buy():
+    ev = pd.DatetimeIndex([DAY - pd.Timedelta(days=30)])
+    sell = fls.scan_sell_watch(frame(direction=-1), ev, 0.10, DAY)
+    assert [t["direction"] for t in sell["trades_today"]] == ["SHORT"]
+    buy = fls.scan_sell_watch(frame(direction=1), ev, 0.10, DAY)
+    assert buy["trades_today"] == [] and buy["setups"] == []
+
+
+def _bot(monkeypatch, tmp_path):
+    for k, v in {"TELEGRAM_CHAT_ID": "42", "TELEGRAM_BOT_TOKEN": "x", "AUTO_TRADE": "0"}.items():
+        monkeypatch.setenv(k, v)
+    import telegram_bot as tbm
+    for name in ("STATE", "JOURNAL", "SELL_LOG", "LOG"):
+        monkeypatch.setattr(tbm, name, tmp_path / name.lower())
+    bot = tbm.Bot(types.SimpleNamespace(dry_run=True, no_mt5=True, no_team=True, slippage=0.1, lookback_hours=24.0,
+                                        daily_hour_utc=99))
+    sent = []
+    bot.tg.send = lambda chat, text, reply_to=None: sent.append((chat, text)) or 1
+    return bot, sent, tbm
+
+
+def test_sell_watch_never_reaches_orders_journal_or_viewers(monkeypatch, tmp_path):
+    bot, sent, tbm = _bot(monkeypatch, tmp_path)
+    bot.state["viewers"] = {"77": "t"}
+    bot.auto_on, synced = True, []
+    bot.auto_sync = lambda events: synced.extend(events)
+    ev = pd.DatetimeIndex([DAY - pd.Timedelta(days=30)])
+    empty = {"mode": "v3_reference", "trades_today": [], "setups": [], "today": {"trades": 0, "realized_R_closed": 0.0, "max_trades_day": None}}
+
+    def scan_with(df):
+        monkeypatch.setattr(tbm, "run_scan", lambda *a: {
+            "frozen_id": "f", "last_closed_m5_open_utc": "x", "warnings": [], "strategies": {"primary": dict(empty)},
+            "sell_watch": fls.scan_sell_watch(df, ev, 0.10, DAY)})
+        bot.scan()
+        bot.viewer_worker.submit(lambda: None).result()
+
+    scan_with(frame(direction=-1, bars_after=-1))          # sinyal baru, belum terpicu
+    scan_with(frame(direction=-1))                         # terpicu
+    scan_with(frame(direction=-1, last={"high": 2010.0}))  # kena SL
+    scan_with(frame(direction=-1, last={"high": 2010.0}))  # tidak dikirim dua kali
+    heads = [t.split("\n")[0] for _, t in sent]
+    assert len(heads) == 3 and "PANTAUAN SELL XAUUSD" in heads[0] and "terpicu" in heads[1] and "selesai: -" in heads[2]
+    assert {c for c, _ in sent} == {"42"}                  # akun lain tidak menerima
+    assert synced == [] and bot.journal.rows == []         # tidak ada order dan jurnal
+    recap = tbm.tb.fmt_sell_recap(tbm.coach.read_csv_rows(tbm.SELL_LOG))
+    assert "Trade selesai: 1" in recap and "belum bisa disimpulkan" in recap
+
+
+def test_sell_watch_error_does_not_break_bot(monkeypatch, tmp_path):
+    bot, sent, _ = _bot(monkeypatch, tmp_path)
+    bot.result = {"sell_watch": {"error": "ValueError: x"}}
+    bot.sell_watch("t")
+    assert not sent

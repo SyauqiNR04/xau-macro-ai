@@ -260,6 +260,7 @@ HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
         "/risiko — penilaian risiko vs hasil nyata\n"
         "/pelajaran — evaluasi trade terakhir\n"
         "/mingguan — rekap 7 hari (otomatis tiap Sabtu)\n"
+        "/sell — rekap pantauan SELL (simulasi, tanpa order)\n"
         "/riset — ide strategi berikutnya · /riset daftar — backlog\n"
         "\n<i>R = kelipatan risiko. +1R = untung sebesar jarak stop loss; −1R = rugi sebesar itu.</i>")
 
@@ -298,6 +299,48 @@ def diff_events(result: dict, state: dict) -> list[dict]:
             seen[key] = "CLOSED"
             events.append({"type": "trade", "role": role, "key": key, "kind": "CLOSED", "item": t, "notify": True})
     return events
+
+
+def sell_watch_result(result: dict) -> dict:
+    """Bungkus hasil pantauan SELL agar bisa memakai diff_events dan log_events tanpa menyentuh strategi beku."""
+    return {"frozen_id": result.get("frozen_id"), "strategies": {"sell_watch": result["sell_watch"]}}
+
+
+def fmt_sell_watch(ev: dict) -> str:
+    foot = "<i>Simulasi: bot tidak memasang order SELL. Di uji 2020–2024, SELL belum lulus. Bukan saran finansial.</i>"
+    it = ev["item"]
+    if ev["type"] == "trade":
+        r = it["R"] or 0
+        why = {"SL": "kena stop loss", "TP": "kena take profit", "TIME": "batas waktu tahan habis"}.get(
+            it["exit_reason"], esc(it["exit_reason"]))
+        return "\n".join([f"👁 <b>PANTAUAN SELL selesai: {r:+.2f}R</b>",
+                          f"• {it['entry']} → {it['exit']} → {why}", "• Rekap: /sell", foot])
+    o = it["order"]
+    if ev["kind"] == "TRIGGERED":
+        return "\n".join(["👁 <b>PANTAUAN SELL terpicu</b>", f"• Harga menyentuh {o['trigger_price']} → simulasi berjalan",
+                          f"• 🛑 SL {o['stop_loss']} · 🎯 TP {o['take_profit']}", foot])
+    if ev["kind"] != "PENDING":
+        why = {"INVALIDATED": "harga menembus sisi lain zona", "EXPIRED": "harga entry tidak kena dalam batas waktu"}.get(
+            ev["kind"], "diblokir aturan")
+        return "\n".join([f"👁 <b>PANTAUAN SELL batal</b> · entry {o['trigger_price']}", f"• {why} → tidak dihitung", foot])
+    return "\n".join([
+        "👁 <b>PANTAUAN SELL XAUUSD</b>", f"candle {local(it['signal_candle_utc'])}", "",
+        "• Tren H4 dan H1 turun, harga ditolak di resistance → arah SELL",
+        f"• Entry simulasi: {o['trigger_price']} · 🛑 SL {o['stop_loss']} · 🎯 TP {o['take_profit']}",
+        f"• Harga naik di atas {o['cancel_if_price_crosses']} atau belum kena dalam {_dur(o['valid_for_m5_candles'])} → batal", "", foot])
+
+
+def fmt_sell_recap(rows: list[dict]) -> str:
+    """Rekap hasil simulasi SELL dari log pantauan."""
+    R = [float(r["R"]) for r in rows if r.get("kind") == "trade" and r.get("R") not in ("", None)]
+    L = ["👁 <b>Rekap pantauan SELL</b> (simulasi, tanpa order)"]
+    if R:
+        L += [f"• Trade selesai: {len(R)}", f"• Total: <b>{sum(R):+.2f}R</b> · rata-rata {sum(R) / len(R):+.3f}R",
+              f"• Menang: {sum(x > 0 for x in R)} dari {len(R)}"]
+    else:
+        L.append("• Belum ada trade SELL yang selesai")
+    L.append("\n<i>Hasil simulasi dengan slippage asumsi 0.10. Di bawah 30 trade → belum bisa disimpulkan.</i>")
+    return "\n".join(L)
 
 
 def format_event(result: dict, ev: dict) -> str:
