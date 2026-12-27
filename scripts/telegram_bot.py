@@ -828,9 +828,37 @@ def get_chat_id() -> None:
     print("Bila kosong: kirim pesan ke bot Anda dulu, lalu jalankan lagi.")
 
 
+_ctrl_handler = None
+
+
+def guard_console_signals() -> None:
+    """Dijalankan dari run_bot.ps1 (XAU_IGNORE_CTRL_C=1): abaikan Ctrl+C/Ctrl+Break dari luar, dan catat ke log
+    bila Windows menutup konsol, logoff, atau shutdown, supaya penyebab bot berhenti terlihat."""
+    if os.getenv("XAU_IGNORE_CTRL_C") != "1" or os.name != "nt":
+        return
+    import ctypes
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    names = {0: "Ctrl+C", 1: "Ctrl+Break", 2: "jendela konsol ditutup", 5: "logoff", 6: "shutdown Windows"}
+    HANDLER = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+
+    def handler(kind):
+        try:
+            print(f"[{now_utc().floor('s')}] sinyal dari Windows: {names.get(kind, kind)}"
+                  + (" — diabaikan" if kind in (0, 1) else " — bot berhenti"), flush=True)
+        except Exception:
+            pass
+        return 1 if kind in (0, 1) else 0
+
+    global _ctrl_handler
+    _ctrl_handler = HANDLER(handler)  # simpan referensi agar tidak dibuang garbage collector
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(_ctrl_handler, True)
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):  # konsol Windows (cp1252) tidak bisa cetak emoji
         stream.reconfigure(encoding="utf-8", errors="replace")
+    guard_console_signals()
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true", help="satu kali scan lalu keluar")
     ap.add_argument("--dry-run", action="store_true", help="cetak pesan ke konsol, tidak kirim ke Telegram")

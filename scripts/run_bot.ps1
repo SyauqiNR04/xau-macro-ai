@@ -7,6 +7,9 @@ $bot = Join-Path $root "scripts\telegram_bot.py"
 $log = Join-Path $root "reports\telegram_bot.log"
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
+# Kebal sinyal Ctrl+C dari luar (pernah membuat bot dan peluncur ini berhenti bersamaan, kode 0xC000013A)
+$env:XAU_IGNORE_CTRL_C = "1"
+try { [Console]::TreatControlCAsInput = $true } catch {}
 Set-Location $root
 while ($true) {
     if ((Test-Path $log) -and ((Get-Item $log).Length -gt 5MB)) {
