@@ -233,8 +233,15 @@ Bot tidak bisa mengirim pesan bila laptop mati, tidur, atau tidak tersambung int
 (kode `0xC000013A`). Sekarang keduanya mengabaikan Ctrl+C dan Ctrl+Break. Penutupan konsol, logoff, dan shutdown Windows tetap
 menghentikan bot, tetapi dicatat di log sebagai `sinyal dari Windows: ...` supaya penyebabnya terlihat.
 
-**Penjaga:** task "XAU Telegram Bot" di Task Scheduler punya pemicu tambahan setiap 5 menit, selain pemicu saat login.
-Pengaturan `IgnoreNew` mencegah dua bot berjalan bersamaan; bila bot mati, pemicu berikutnya menyalakannya lagi dalam paling lama 5 menit.
+**Penjaga:** task "XAU Telegram Bot" di Task Scheduler punya pemicu tambahan **setiap 1 menit**, selain pemicu saat login.
+Pengaturan `IgnoreNew` mencegah dua bot berjalan bersamaan. Bila bot mati, pemicu berikutnya menyalakannya lagi dalam paling lama 1 menit
+(teruji: 32 detik).
+
+**Tanpa jendela:** task menjalankan `wscript.exe "<repo>\scripts\run_bot_hidden.vbs"`, yang membuka `run_bot.ps1` dalam keadaan
+tersembunyi sejak awal dan menunggu sampai selesai. Tidak ada jendela konsol yang muncul, jadi tidak ada yang bisa tertutup tanpa
+sengaja (menutup jendela konsol bot dengan X menghentikan bot dengan kode `0xC000013A`), dan game layar penuh tidak terganggu.
+Untuk kembali ke cara lama, ganti action task menjadi
+`powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "<repo>\scripts\run_bot.ps1"`.
 
 ## Saklar ON/OFF di desktop
 
