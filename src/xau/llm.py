@@ -129,6 +129,11 @@ def unknown_numbers(text: str, facts: str, min_value: float = 10.0) -> list[str]
 
 def drop_unverified_sentences(text: str, facts: str) -> tuple[str, int]:
     """Buang kalimat yang memuat angka karangan. Return (teks, jumlah kalimat dibuang)."""
-    sentences = re.split(r"(?<=[.!?])\s+|\n+", text)
-    keep = [s for s in sentences if s.strip() and not unknown_numbers(s, facts)]
-    return " ".join(keep).strip(), len([s for s in sentences if s.strip()]) - len(keep)
+    out, dropped = [], 0
+    for line in text.split("\n"):  # baris dipertahankan supaya format poin tidak hilang
+        sentences = [s for s in re.split(r"(?<=[.!?])\s+", line) if s.strip()]
+        keep = [s for s in sentences if not unknown_numbers(s, facts)]
+        dropped += len(sentences) - len(keep)
+        if re.search(r"\w", " ".join(keep)) or not sentences:
+            out.append(" ".join(keep).strip())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip(), dropped

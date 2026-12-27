@@ -98,3 +98,49 @@ def test_allowed_viewer_gets_public_commands_in_own_chat(monkeypatch, tmp_path):
 def test_init_sets_auto_config(monkeypatch, tmp_path):
     bot, _, _ = make_bot(monkeypatch, tmp_path)
     assert bot.auto_on is False and bot.auto_cfg.risk_pct == 1.0
+
+
+def signal(kind, key="primary|t1|LONG", notify=True):
+    status = {"INVALIDATED": "INVALIDATED (harga menembus sisi lain zona)", "BLOCKED": "BLOCKED: batas harian"}.get(kind, kind)
+    order = {"type": "BUY STOP", "trigger_price": 3600.5, "entry_est": 3600.7, "stop_loss": 3596.5, "take_profit": 3606.5,
+             "risk_usd_per_oz": 4.0, "cancel_if_price_crosses": 3595.0, "valid_for_m5_candles": 12, "max_hold_m5_candles": 48}
+    return {"type": "setup", "role": "primary", "key": key, "kind": kind, "notify": notify,
+            "item": {"status": status, "direction": "LONG", "signal_candle_utc": "2026-12-28 13:00:00+00:00", "order": order}}
+
+
+def run_events(bot, *events):
+    bot.result = {"strategies": {"primary": {}, "secondary": {}}}
+    bot.notify_viewers(list(events))
+    bot.viewer_worker.submit(lambda: None).result()      # tunggu antrean kirim selesai
+
+
+def test_viewers_get_signal_only(monkeypatch, tmp_path):
+    monkeypatch.setenv("BOT_DEMO_BALANCE", "1000")        # saldo admin tidak boleh ikut terkirim
+    bot, sent, _ = make_private_bot(monkeypatch, tmp_path)
+    bot.state["viewers"] = {"77": "t", "42": "t"}         # 42 = admin, tidak dikirimi dua kali
+    bot.env_viewers = {"88", "*"}
+    run_events(bot, signal("PENDING"), signal("FILTERED", "k2", False), signal("TRIGGERED", "k3"),
+               {"type": "trade", "role": "primary", "key": "k4", "kind": "CLOSED", "item": {}, "notify": True})
+    assert [c for c, _ in sent] == ["77", "88"]
+    text = sent[0][1]
+    assert all(x in text for x in ("BUY STOP", "3600.5", "3596.5", "3606.5", "3595.0", "bukan saran finansial"))
+    assert not any(x in text.lower() for x in ("lot", "saldo", "/fill", "sinyal #"))
+
+
+def test_viewers_cancel_only_if_signal_was_sent(monkeypatch, tmp_path):
+    bot, sent, _ = make_private_bot(monkeypatch, tmp_path)
+    bot.state["viewers"] = {"77": "t", "78": "t"}
+    run_events(bot, signal("INVALIDATED", "lama"))
+    assert not sent                                       # sinyal ini tidak pernah dikirim ke mereka
+    run_events(bot, signal("PENDING"))
+    bot.handle(msg("/cabut 78", 42, chat="42"))
+    bot.state["viewers"]["79"] = "t"                      # baru diizinkan setelah sinyal dikirim
+    sent.clear()
+    run_events(bot, signal("EXPIRED"))
+    assert [c for c, _ in sent] == ["77"] and "BATAL" in sent[0][1] and "hapus order" in sent[0][1]
+
+
+def test_no_viewers_no_messages(monkeypatch, tmp_path):
+    bot, sent, _ = make_private_bot(monkeypatch, tmp_path)
+    run_events(bot, signal("PENDING"))
+    assert not sent and not bot.state["viewer_signals"]

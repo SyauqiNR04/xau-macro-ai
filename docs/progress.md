@@ -6,7 +6,7 @@ Periode: 21 Okt 2026 – 26 Des 2026. Untuk uji di akun demo, **bukan saran fina
 
 Proyek ini berawal dari repo riset untuk scanner support/resistance (SnR) XAUUSD. Sekarang ia sudah menjadi
 **sistem forward test yang berjalan 24/7**. Isinya: strategi yang dibekukan, bot Telegram, jurnal fill nyata,
-tim berisi 5 agent AI, manajer risiko mode bayangan, **eksekusi otomatis khusus akun demo** dengan lot yang
+tim analis (2 dari kode, 3 agent AI), manajer risiko mode bayangan, **eksekusi otomatis khusus akun demo** dengan lot yang
 mengikuti saldo, dan akses terbatas untuk akun Telegram lain. Forward test resmi dimulai **Senin, 28 Des 2026**.
 
 ## Kronologi
@@ -154,7 +154,7 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
   - akun yang belum terdaftar memicu notifikasi 👤 permintaan akses ke admin; admin membalas `/izinkan ID`
   - akun yang diizinkan hanya bisa `/status`, `/bias`, `/news`, dan `/analisa` (maksimal 1x per 10 menit),
     dan `/help` mereka hanya menampilkan perintah itu
-  - balasan hanya masuk ke chat mereka sendiri; sinyal, jurnal, dan saldo tidak terlihat
+  - balasan hanya masuk ke chat mereka sendiri; jurnal dan saldo tidak terlihat (sejak Tahap 13 mereka juga menerima notifikasi sinyal)
   - `/pengguna` menampilkan daftar akun, `/cabut ID` mencabut akses. Mode grup tersedia sebagai opsi
 - Diuji dengan broker MT5 palsu dan pemeriksaan `order_check` di MT5 tanpa mengirim order. Pengguna sudah menyalakan
   `AUTO_TRADE=1` dan Algo Trading, dan akses akun teman sudah dicoba. **PR #11** di-merge. **PR #12** memperbarui dokumen ini.
@@ -191,12 +191,19 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
   **PR #18** di-merge, dan dokumentasinya menyusul di **PR #19**.
 - Beban di laptop: bot sekitar 95 MB RAM, MT5 sekitar 40 MB, dan 9router sekitar 120 MB.
 
+### Tahap 13: Pesan sebab-akibat dan sinyal untuk akun lain
+- Pesan tim ditulis sebagai poin sebab → akibat dengan nilai sebelum dan sesudah, misalnya `Yield 10Y: 4.84% → 5.02% (naik 0.18) → XAU 🔴 bear`.
+- Analis pasar dan makro sekarang **disusun oleh kode** (`src/xau/points.py`), karena AI sempat menulis "yield naik 5.02" padahal 5.02% adalah nilainya.
+  Penulis jurnal, pelatih, dan peneliti tetap memakai AI dengan format poin yang diwajibkan.
+- Akun lain yang diizinkan menerima **notifikasi sinyal** (entry, SL, TP, batas batal, dan kabar batal) di chat pribadi mereka,
+  tanpa lot, saldo, jurnal, atau laporan eksekusi. Bot tidak memasang order untuk mereka.
+
 ## Susunan tim agent
 
 | Agent | Jenis | Tugas |
 |---|---|---|
-| 📊 Analis pasar | AI | Tren, volatilitas, dan jarak harga ke zona |
-| 📰 Analis news & makro | AI | Yield, real yield, dolar, dan jadwal rilis |
+| 📊 Analis pasar | Aturan (tanpa AI) | Tren, volatilitas, dan jarak harga ke zona |
+| 📰 Analis news & makro | Aturan (tanpa AI) | Yield, real yield, dolar, dan jadwal rilis |
 | 📓 Penulis jurnal | AI | Evaluasi setiap trade dan hipotesisnya |
 | 🏋 Pelatih mingguan | AI | Rekap dan evaluasi proses setiap Sabtu |
 | 🔬 Peneliti | AI | Ide v4 untuk diuji di data development |
@@ -204,7 +211,7 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 | 🤖 Eksekutor | Aturan (tanpa AI) | Memasang, membatalkan, dan menutup order di akun demo, lalu mencatat hasilnya |
 | 🔌 Penjaga kesiapan | Aturan (tanpa AI) | Memeriksa laptop, MT5, Algo Trading, data, dan 9router, lalu mengirim langkah perbaikan |
 
-Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai combo 9router
+Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Agent AI memakai combo 9router
 `analist-stabil` dan hanya memberi informasi. Eksekutor tidak memakai AI: ia hanya menjalankan sinyal strategi beku apa adanya.
 
 ## Perubahan dari awal sampai sekarang
@@ -216,9 +223,9 @@ Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai
 | News | Belum ada | Jadwal CPI, NFP, FOMC, PCE, GDP, PPI, dan lainnya, plus data makro FRED |
 | Eksekusi | Hanya backtest | Bot Telegram live 24/7 yang memasang order sendiri di akun demo, dengan jurnal otomatis dari MT5 |
 | Ukuran lot | Tetap di simulasi | Dihitung dari saldo setiap order (risiko 1%), sehingga hasilnya compounding |
-| Akses | Hanya pemilik | Pemilik (admin) dan akun lain yang diizinkan, dengan perintah terbatas |
+| Akses | Hanya pemilik | Pemilik (admin) dan akun lain yang diizinkan, dengan perintah terbatas dan notifikasi sinyal |
 | Keandalan | Dijalankan manual | Menyala saat login tanpa jendela, kebal Ctrl+C, penjaga 1 menit, cek kesiapan lewat Telegram, dan saklar ON/OFF di desktop |
-| Analisa | Angka mentah | 5 agent AI berbahasa Indonesia dengan validasi angka |
+| Analisa | Angka mentah | Poin sebab-akibat: 2 analis dari kode, 3 agent AI dengan validasi angka |
 | Risiko | Hanya SL dan TP | Manajer risiko bayangan yang dievaluasi terhadap hasil nyata |
 | Riset | Manual | Pelatih mingguan dan peneliti dengan backlog riset v4 |
 | Pesan bot | Teknis | Bahasa sehari-hari dengan jam WIB dan harga live MT5 |

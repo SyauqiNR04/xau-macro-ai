@@ -118,6 +118,7 @@ def market_facts(raw_dir: Path, prefix: str, result: dict) -> dict:
                       "distance_usd": round(mid - price, 2), "distance_atr_h1": round((mid - price) / atr_h1, 2) if atr_h1 else None})
     return {"price": price, "last_m5_utc": result["last_closed_m5_open_utc"],
             "bias": result["bias"], "atr_h1": round(atr_h1, 2), "atr_h4": round(atr_h4, 2),
+            "open_24h": round(float(d24["open"].iloc[0]), 3) if len(d24) else None,
             "change_24h_usd": round(price - float(d24["open"].iloc[0]), 2) if len(d24) else None,
             "high_24h": round(float(d24["high"].max()), 3) if len(d24) else None,
             "low_24h": round(float(d24["low"].min()), 3) if len(d24) else None,
@@ -149,7 +150,8 @@ def facts_text(market: dict | None = None, macro: dict | None = None, calendar: 
     if macro:
         for sid, m in macro.items():
             if isinstance(m, dict) and "value" in m:
-                L.append(f"{m['label']}: {m['value']} (data {m['date']}), perubahan 5 observasi {m['chg_5obs']:+}.")
+                L.append(f"{m['label']}: dari {round(m['value'] - m['chg_5obs'], 3)} menjadi {m['value']} (data {m['date']}), "
+                         f"perubahan 5 observasi {m['chg_5obs']:+}.")
     if calendar is not None:
         if calendar:
             for e in calendar:
