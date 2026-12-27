@@ -174,7 +174,10 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
   **PR #13** di-merge.
 - **Saklar ON/OFF** (`scripts/bot_switch.ps1`): shortcut **Saklar Bot XAU** di desktop membuka jendela berisi status bot
   dan tombol ON/OFF. OFF mematikan bot beserta penjaganya, jadi bot tidak menyala sampai ON ditekan lagi.
-  Cocok untuk saat laptop dipakai keperluan lain. **PR #14** di-merge.
+  Cocok untuk saat laptop dipakai keperluan lain. **PR #14** di-merge, dan **PR #15** memperbarui dokumen ini.
+- **Tombol ON sekalian membuka 9router:** kalau 9router belum berjalan, ON membukanya di jendela cmd yang diperkecil
+  (tanpa membuka browser dan tanpa cek update), lalu menyalakan bot. MT5 dibuka sendiri oleh bot saat mengambil data pertama.
+  Jendela saklar juga menampilkan status 9router. Tombol OFF hanya mematikan bot; 9router dan MT5 ditutup manual. **PR #16** di-merge.
 - Beban di laptop: bot sekitar 95 MB RAM, MT5 sekitar 40 MB, dan 9router sekitar 120 MB.
 
 ## Susunan tim agent
@@ -208,7 +211,7 @@ Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai
 | Risiko | Hanya SL dan TP | Manajer risiko bayangan yang dievaluasi terhadap hasil nyata |
 | Riset | Manual | Pelatih mingguan dan peneliti dengan backlog riset v4 |
 | Pesan bot | Teknis | Bahasa sehari-hari dengan jam WIB dan harga live MT5 |
-| Kode | Sekitar 20 commit riset | 14 PR di-merge (+7.242 / −198 baris), 75 tes lulus |
+| Kode | Sekitar 20 commit riset | 16 PR di-merge (+7.287 / −206 baris), 75 tes lulus |
 
 ## File penting
 - `frozen_strategies.yaml`: definisi strategi beku dan kriteria forward test.
@@ -238,7 +241,7 @@ Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai
 1. **Minggu 1–2 (mulai 28 Des):**
    - jalankan forward test
    - bot memasang dan mencatat order sendiri; `/fill`, `/exit`, dan `/skip` hanya dipakai bila eksekusi otomatis dijeda
-   - tekan **ON** di Saklar Bot XAU, lalu ikuti daftar cek di Telegram sampai semuanya ✅ (charger, MT5 login demo, Algo Trading hijau, 9router)
+   - tekan **ON** di Saklar Bot XAU (9router dan MT5 ikut terbuka), lalu ikuti daftar cek di Telegram sampai semuanya ✅ (charger, MT5 login demo, Algo Trading hijau, 9router)
    - cek `/auto` sesekali untuk melihat saldo dan order aktif
    - baca rekap pelatih setiap Sabtu, dan periksa `/rekap` serta `/risiko`
 2. **Setelah sekitar 2 minggu:**
