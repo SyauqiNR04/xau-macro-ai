@@ -1,8 +1,9 @@
-# Bot Telegram tahap 1 (forward test demo)
+# Bot Telegram (forward test demo)
 
 Bot ini memberi tahu sinyal dari strategi **beku** (`frozen_strategies.yaml`): v3 sebagai strategi utama, intraday sebagai pembanding.
 Aturannya sama persis dengan backtest, karena bot memanggil `scripts/frozen_live_signal.py:run_scan`.
-**Bot tidak membuka order.** Entry dilakukan manual di akun demo. Ini bukan saran finansial.
+Bot hanya membuka order di **akun demo**, dan hanya bila pengguna sendiri menyalakan [eksekusi otomatis](#eksekusi-otomatis-khusus-akun-demo).
+Bila eksekusi otomatis mati atau dijeda, entry dilakukan manual. Ini bukan saran finansial.
 
 ## Alur tiap candle M5 (dijalankan 20 detik setelah candle tutup)
 1. `src/xau/mt5_feed.py` menambahkan candle yang **sudah tutup** ke `data/raw/xauusdm_{m5,m15,h1,h4}.csv`.
@@ -18,10 +19,12 @@ Aturannya sama persis dengan backtest, karena bot memanggil `scripts/frozen_live
 4. Semua event dicatat ke `reports/forward_test_signals.csv`.
 5. Ringkasan harian (bias, news, peringatan) dikirim sekali sehari pukul 06:00 UTC (`--daily-hour-utc`).
 
-Perintah bot (hanya dilayani dari `TELEGRAM_CHAT_ID`): `/status`, `/bias`, `/news`, `/help`.
+Admin bisa memakai semua perintah di chat utama (`TELEGRAM_CHAT_ID`); daftar lengkapnya ada di `/help`. Akun lain yang diizinkan hanya bisa memakai
+`/status`, `/bias`, `/news`, `/analisa`, dan `/help` (lihat [Akun lain lewat chat pribadi](#akun-lain-lewat-chat-pribadi-disarankan)).
 
 ## Jurnal forward test (fill nyata dari akun demo)
-Setiap notifikasi setup MENUNGGU/TERPICU membawa ID, misalnya **#3**. Catat eksekusi nyata Anda:
+Saat eksekusi otomatis aktif, jurnal terisi sendiri dari riwayat MT5. `/fill`, `/exit`, dan `/skip` hanya diperlukan untuk entry manual.
+Setiap notifikasi setup MENUNGGU/TERPICU membawa ID, misalnya **#3**:
 
 | Perintah | Arti |
 |---|---|
@@ -56,26 +59,26 @@ Aturan keselamatan:
 Konfigurasi `.env` (endpoint kompatibel OpenAI, default 9router):
 ```
 LLM_BASE_URL=http://localhost:20128/v1   # default 9router; Ollama: http://localhost:11434/v1
-LLM_MODEL=analist                        # nama model/combo
+LLM_MODEL=analist-stabil                 # nama model/combo yang dipakai (default di kode: analist)
 LLM_API_KEY=...                          # disimpan sendiri, tidak di-commit
 LLM_MAX_CALLS_DAY=60                     # batas panggilan per hari
 LLM_ENABLED=1                            # 0 = matikan tim
 ```
 Uji tanpa mengirim ke Telegram: `python .\scripts\telegram_bot.py --once --dry-run --no-mt5 --team-test`.
-9router dan model di combo `analist` bisa berganti-ganti; nama model yang menjawab ditampilkan di setiap analisa.
+9router dan model di combo `analist-stabil` bisa berganti-ganti; nama model yang menjawab ditampilkan di setiap analisa.
 
 ## Menyala otomatis (Task Scheduler)
-Task **XAU Telegram Bot** menjalankan `scripts/run_bot.ps1` saat Anda login ke Windows. Skrip ini menyalakan ulang bot
-60 detik setelah berhenti atau crash. Log ada di `reports/telegram_bot.log`. Hanya satu bot yang bisa berjalan
-(`reports/telegram_bot.lock`), jadi jangan jalankan `telegram_bot.py` manual saat task aktif.
+Task **XAU Telegram Bot** menjalankan `scripts/run_bot_hidden.vbs` saat Anda login ke Windows dan setiap 1 menit sebagai penjaga.
+Peluncur ini membuka `scripts/run_bot.ps1` tanpa jendela, dan skrip itu menyalakan ulang bot 60 detik setelah berhenti atau crash.
+Log ada di `reports/telegram_bot.log`. Hanya satu bot yang bisa berjalan (`reports/telegram_bot.lock`), jadi jangan jalankan `telegram_bot.py` manual saat task aktif.
 
 ```powershell
-Get-ScheduledTask -TaskName "XAU Telegram Bot"            # cek status
-Stop-ScheduledTask -TaskName "XAU Telegram Bot"           # hentikan sementara
-Start-ScheduledTask -TaskName "XAU Telegram Bot"          # nyalakan lagi
-Unregister-ScheduledTask -TaskName "XAU Telegram Bot"     # hapus task
+powershell -ExecutionPolicy Bypass -File .\scripts\bot_switch.ps1 -Status    # cek status
+powershell -ExecutionPolicy Bypass -File .\scripts\bot_switch.ps1 -Off       # matikan bot beserta penjaganya
+powershell -ExecutionPolicy Bypass -File .\scripts\bot_switch.ps1 -On        # nyalakan lagi
 ```
-Bila menghentikan task, proses python bot bisa tetap hidup; hentikan juga lewat Task Manager (python.exe dengan `telegram_bot.py`).
+Cara termudah adalah [saklar di desktop](#saklar-onoff-di-desktop). Jangan hanya memakai `Stop-ScheduledTask`: penjaga akan menyalakan task lagi dalam 1 menit,
+dan proses python bot bisa tetap hidup.
 Komputer tidak boleh tidur (sleep) selama jam pasar, dan MT5 harus tetap login.
 
 ## Setup
@@ -94,8 +97,8 @@ Komputer tidak boleh tidur (sleep) selama jam pasar, dan MT5 harus tetap login.
 Uji tanpa Telegram: `--once --dry-run` (pesan dicetak ke konsol). Tambahkan `--no-mt5` untuk melewati update data.
 
 ## Catatan forward test
-- Hasil R di notifikasi adalah **simulasi** dengan slippage 0.10. Catat harga fill dan exit nyata dari akun demo
-  untuk mengukur slippage sebenarnya. Kriteria lulus ada di `frozen_strategies.yaml` (`forward_test`).
+- Hasil R di notifikasi adalah **simulasi** dengan slippage 0.10. Slippage sebenarnya diukur dari harga fill dan exit nyata
+  di akun demo, yang dicatat di jurnal. Kriteria lulus ada di `frozen_strategies.yaml` (`forward_test`).
 - Filter news hanya memakai CPI, NFP (estimasi) dan FOMC, sama seperti backtest. News lain belum dipakai.
 - Saat pertama kali menyala, bot hanya mengirim setup yang sedang MENUNGGU, supaya chat tidak dibanjiri setup lama.
 
@@ -178,7 +181,7 @@ Di data backtest 2020–2024 (jarak SL median 3,7 USD/oz), saldo $1.000 dengan r
 Perintah: `/auto` (status, saldo, contoh lot), `/auto off`, `/auto on`, `/stop`.
 
 Bot hanya bisa mengakses **satu akun MT5**: akun yang sedang login di terminal MT5 laptop ini.
-Bot Telegram melayani satu chat (`TELEGRAM_CHAT_ID`), yang bisa berupa chat pribadi atau grup.
+Sinyal dan laporan dikirim ke satu chat utama (`TELEGRAM_CHAT_ID`), yang bisa berupa chat pribadi atau grup.
 
 ## Akun lain lewat chat pribadi (disarankan)
 
@@ -246,7 +249,7 @@ Untuk kembali ke cara lama, ganti action task menjadi
 ## Saklar ON/OFF di desktop
 
 Shortcut **Saklar Bot XAU** di desktop membuka jendela kecil berisi status bot dan dua tombol:
-- **ON**: membuka 9router kalau belum berjalan (di jendela cmd yang diperkecil; tutup jendela itu untuk mematikannya), mengaktifkan task "XAU Telegram Bot" beserta penjaga 5 menit, lalu menjalankan bot. Bot langsung mengirim cek kesiapan ke Telegram. MT5 dibuka sendiri oleh bot saat mengambil data pertama.
+- **ON**: membuka 9router kalau belum berjalan (di jendela cmd yang diperkecil; tutup jendela itu untuk mematikannya), mengaktifkan task "XAU Telegram Bot" beserta penjaga 1 menit, lalu menjalankan bot. Bot langsung mengirim cek kesiapan ke Telegram. MT5 dibuka sendiri oleh bot saat mengambil data pertama.
 - **OFF**: menonaktifkan task, sehingga penjaga ikut berhenti dan bot tidak menyala saat login, lalu menghentikan bot.
 
 Pakai OFF saat laptop dinyalakan untuk keperluan lain. Skripnya `scripts/bot_switch.ps1`, yang juga bisa dijalankan dengan `-On`, `-Off`, atau `-Status`.
