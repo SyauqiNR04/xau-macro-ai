@@ -52,6 +52,8 @@ Penulis jurnal, pelatih, dan peneliti tetap memakai AI dengan format poin yang s
 Perintah: `/analisa` (analisa sekarang), `/pelajaran` (5 evaluasi terakhir).
 
 Aturan keselamatan:
+- Kesimpulan makro hanya memakai real yield dan dolar. Yield 10Y ≈ real yield + ekspektasi inflasi, jadi menghitung semuanya
+  berarti menghitung hal yang sama dua kali. Inflasi naik mendukung emas hanya bila suku bunga tidak naik lebih cepat.
 - Sebab-akibat makro adalah kecenderungan umum, bukan kepastian, dan tidak mengubah sinyal.
 - Semua angka dihitung oleh kode; model hanya merangkai kalimat. Kalimat yang memuat angka di luar fakta **dibuang otomatis**
   (`llm.drop_unverified_sentences`), dan jumlahnya ditampilkan.
