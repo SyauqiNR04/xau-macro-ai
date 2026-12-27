@@ -37,7 +37,8 @@ from frozen_live_signal import run_scan  # noqa: E402
 from xau import telebot as tb  # noqa: E402
 from xau.journal import Journal, summarize, verdict  # noqa: E402
 from xau import macro_context as mc  # noqa: E402
-from xau.analysts import AgentJournal, Team, format_team  # noqa: E402
+from xau.analysts import AgentJournal, Team, code_answers, format_team, pretty  # noqa: E402
+from xau.points import macro_points, market_points  # noqa: E402
 from xau.improve import fomc_times  # noqa: E402
 from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from xau.mt5_feed import update_raw  # noqa: E402
@@ -267,8 +268,8 @@ class Bot:
         end = t + pd.Timedelta(hours=hours)
         return [e for e in cal if pd.Timestamp(e["time_utc"]) <= end and pd.Timestamp(e["time_utc"]) > t]
 
-    def team_facts(self, setup: dict | None = None) -> tuple[str, str]:
-        """Fakta dihitung di thread utama (CSV tidak sedang ditulis), LLM jalan di worker."""
+    def team_facts(self, setup: dict | None = None) -> tuple[str, str, list[dict]]:
+        """Fakta teks (untuk jurnal AI) dan poin sebab-akibat pasar & makro yang disusun kode."""
         market = mc.market_facts(ROOT / "data" / "raw", "xauusdm", self.result)
         tick = self.info.get("tick") or {}
         if tick.get("bid") is not None:
@@ -277,7 +278,8 @@ class Bot:
         macro = mc.fred_macro(MACRO_CACHE, str(now_utc().date()))
         cal = self.calendar(48)
         return (mc.facts_text(market=market, setup=setup),
-                mc.facts_text(macro=macro, calendar=cal, setup=setup))
+                mc.facts_text(macro=macro, calendar=cal, setup=setup),
+                code_answers(market_points(market, setup), macro_points(macro, cal)))
 
     def submit(self, fn, *a) -> None:
         def run():
@@ -291,13 +293,12 @@ class Bot:
     def team_signal(self, ev: dict, journal_id: str | None, reply_to: int | None) -> None:
         if not self.team_on or self.agent_journal.snapshot_for(ev["role"], key=ev["key"]):
             return
-        fm, fn = self.team_facts(ev["item"])
+        fm, fn, ans = self.team_facts(ev["item"])
         snap = {"type": "snapshot", "role": ev["role"], "signal_key": ev["key"], "journal_id": journal_id,
                 "signal_candle_utc": ev["item"]["signal_candle_utc"], "direction": ev["item"]["direction"],
                 "logged_utc": str(now_utc().floor("s")), "facts_market": fm, "facts_news": fn}
 
         def job():
-            ans = self.team.on_signal(fm, fn)
             snap["analysis"] = {a["role"]: a["text"] for a in ans}
             self.agent_journal.append(snap)
             title = f"Analisa tim untuk sinyal #{journal_id}" if journal_id else "Analisa tim untuk sinyal"
@@ -310,9 +311,8 @@ class Bot:
             if title.startswith("Analisa sesuai"):
                 self.tg.send(chat, "Tim analis dimatikan (LLM_ENABLED=0 atau --no-team).")
             return
-        fm, fn = self.team_facts()
-        self.submit(lambda: self.tg.send(chat, format_team(title, self.team.daily(fm, fn), tb.esc),
-                                         reply_to=reply_to))
+        ans = self.team_facts()[2]
+        self.submit(lambda: self.tg.send(chat, format_team(title, ans, tb.esc), reply_to=reply_to))
 
     def team_postmortem(self, role: str, outcome: str, key: str | None, entry_utc: str | None, label: str) -> None:
         if not self.team_on:
@@ -506,7 +506,7 @@ class Bot:
         self.tg.send(self.chat_id, f"⚠️ {tb.esc(text)}")
 
     PUBLIC_CMDS = ("/start", "/help", "/status", "/bias", "/news", "/analisa")
-    ANALISA_COOLDOWN_S = 600  # anggota non-admin: /analisa paling sering 1x per 10 menit (hemat kuota AI)
+    ANALISA_COOLDOWN_S = 600  # anggota non-admin: /analisa paling sering 1x per 10 menit (cegah spam)
 
     def note_unknown_chat(self, msg: dict) -> None:
         """Catat ID chat yang belum dikenal ke log (untuk mengisi TELEGRAM_CHAT_ID dengan ID grup)."""
@@ -559,7 +559,7 @@ class Bot:
                 self.tg.send(cid, f"⏳ /analisa baru saja dipakai. Coba lagi dalam {int(wait // 60) + 1} menit.")
                 return
             self._analisa_last = time.time()
-            msg_id = self.tg.send(cid, "🧠 Tim AI sedang menulis, tunggu sebentar (10–60 detik)...")
+            msg_id = self.tg.send(cid, "🧠 Menyusun analisa pasar dan makro...")
             self.team_daily("Analisa sesuai permintaan", reply_to=msg_id, chat=cid)
             return
         self.tg.send(cid, {"/status": lambda: tb.fmt_status(self.result, self.info),
@@ -659,7 +659,7 @@ class Bot:
             if self.result is None:
                 self.tg.send(self.chat_id, "Bot baru menyala, data belum siap. Coba lagi dalam 5 menit.")
                 return
-            msg_id = self.tg.send(self.chat_id, "🧠 Tim AI sedang menulis, tunggu sebentar (10–60 detik)...")
+            msg_id = self.tg.send(self.chat_id, "🧠 Menyusun analisa pasar dan makro...")
             self.team_daily("Analisa sesuai permintaan", reply_to=msg_id)
             return
         if cmd in ("/fill", "/exit", "/skip", "/jurnal", "/rekap"):
@@ -740,7 +740,7 @@ class Bot:
         lines = ["📓 <b>Pelajaran dari 5 trade terakhir</b>"]
         for r in les:
             lines.append(f"\n<b>{tb.esc(r['label'])}</b> · {tb.local(r['logged_utc'])}\n<i>{tb.esc(r['outcome'])}</i>\n"
-                         f"{tb.esc(r['text'] or 'Evaluasi tidak tersedia.')}")
+                         f"{pretty(r['text'] or 'Evaluasi tidak tersedia.', tb.esc)}")
         lines.append("\n<i>Pelajaran ini bahan riset; aturan trading tidak berubah selama uji.</i>")
         return "\n".join(lines)
 

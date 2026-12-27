@@ -8,7 +8,9 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from xau import macro_context as mc  # noqa: E402
-from xau.analysts import AgentJournal, Team, format_team  # noqa: E402
+from xau.analysts import AgentJournal, Team, code_answers, format_team, pretty, tidy_points  # noqa: E402
+from xau.coach import Backlog, hypotheses  # noqa: E402
+from xau.points import macro_points, market_points  # noqa: E402
 from xau.llm import LLM, LLMError, clean, drop_unverified_sentences, parse_response, unknown_numbers  # noqa: E402
 from xau.telebot import esc  # noqa: E402
 
@@ -52,15 +54,85 @@ class FakeLLM:
 
 
 def test_team_roles_filter_and_errors():
-    llm = FakeLLM(["Harga 3587.5 dekat resistance. Target 3700.", LLMError("tidak terjangkau")])
-    ans = Team(llm).on_signal(FACTS, FACTS)
-    assert ans[0]["role"] == "pasar" and ans[0]["dropped"] == 1 and "3700" not in ans[0]["text"]
-    assert ans[1]["role"] == "news" and ans[1]["error"] == "tidak terjangkau"
+    llm = FakeLLM(["- Harga 3587.5 dekat resistance -> naik tertahan\n- Target 3700\nHipotesis: volatil → rugi",
+                   LLMError("tidak terjangkau")])
+    team = Team(llm)
+    ans = [team.postmortem(FACTS), team.weekly(FACTS)]
+    assert ans[0]["dropped"] == 1
+    assert ans[0]["text"] == "• Harga 3587.5 dekat resistance → naik tertahan\n\nHipotesis: volatil → rugi"
+    assert ans[1]["role"] == "pelatih" and ans[1]["error"] == "tidak terjangkau"
     sys_prompt, user = llm.calls[0]
-    assert "Jangan memberi saran beli/jual" in sys_prompt and "hanya LONG" in sys_prompt
+    assert "Jangan memberi saran beli/jual" in sys_prompt and "hanya LONG" in sys_prompt and "sebab → akibat" in sys_prompt
     assert user.startswith("FAKTA:\n" + FACTS)
     msg = format_team("Uji <x>", ans, esc)
     assert "Uji &lt;x&gt;" in msg and "tidak tersedia" in msg and "1 kalimat" in msg
+    assert "<b>Hipotesis:</b>" in msg and "Penjelasan AI" in msg
+
+
+def test_tidy_points_fallback_paragraph_and_labels():
+    assert tidy_points("Volatil tinggi. Harga berbalik. Hipotesis: a → b") == "• Volatil tinggi.\n• Harga berbalik.\n\nHipotesis: a → b"
+    assert tidy_points("* satu\n1. dua\n• Ide: tiga") == "• satu\n• dua\n\nIde: tiga"
+    assert tidy_points("• slippage -0.10 → baik") == "• slippage -0.10 → baik"
+    assert tidy_points("") == ""
+
+
+def test_pretty_escapes_html():
+    assert pretty("Kesimpulan: a < b", esc) == "<b>Kesimpulan:</b> a &lt; b"
+
+
+def test_research_points_still_feed_backlog(tmp_path):
+    text = tidy_points("Ide: Batasi entry akhir pekan\n- Dugaan: lewat Jumat -> gap\n- Cara uji: data 2020-2024\n- Bukti: lemah\n"
+                       "Ide: Jarak stop minimum\n- Dugaan: stop sempit -> kena noise")
+    new = Backlog(tmp_path / "b.jsonl").add_from_text(text, "t", "m")
+    assert [b["title"] for b in new] == ["Batasi entry akhir pekan", "Jarak stop minimum"]
+
+
+def test_hypothesis_still_found():
+    text = tidy_points("- a -> b\n- Hipotesis: volatil -> rugi (perlu diuji)")
+    assert hypotheses([{"type": "postmortem", "text": text}]) == ["volatil → rugi (perlu diuji)"]
+
+
+MARKET = {"price": 3636.788, "atr_h1": 10.96, "atr_h4": 25.99, "open_24h": 3606.428, "change_24h_usd": 30.36,
+          "today_range_usd": 56.18, "range_vs_atr_h4": 2.16, "zones": [], "market_closed": True,
+          "bias": {"h4": {"ema50_vs_ema200": "BEAR", "close_vs_ema50": "BEAR"},
+                   "h1": {"ema20_vs_ema50": "BULL", "close_vs_ema20": "BEAR"},
+                   "m15": {"ema20_vs_ema50": "BEAR", "close_vs_ema20": "BULL"}, "close": 3636.788}}
+MACRO = {"DGS10": {"value": 5.02, "chg_5obs": 0.18}, "DFII10": {"value": 2.86, "chg_5obs": 0.09},
+         "T10YIE": {"value": 2.17, "chg_5obs": 0.04}, "DTWEXBGS": {"value": 125.88, "chg_5obs": 0.72}}
+
+
+def test_market_points():
+    t = market_points(MARKET)
+    assert "Harga 3636.788 (pasar tutup)" in t
+    assert "• H4: EMA50 di bawah EMA200 → tren besar 🔴 bear" in t
+    assert "• H1: EMA20 di atas EMA50, tetapi harga di bawah EMA20 → 🟡 campuran" in t
+    assert "• 24 jam: 3606.43 → 3636.79 (+30.36 USD) → harga memantul naik" in t
+    assert "volatilitas tinggi" in t and "H4 masih bear → sinyal BELI kemungkinan belum muncul" in t
+    up = {k: {kk: "BULL" for kk in v} for k, v in MARKET["bias"].items() if k != "close"}
+    m = {**MARKET, "bias": up, "live_bid": 3600.0, "zones": [{"kind": "SUPPORT", "low": 3590.0, "high": 3595.0},
+                                                               {"kind": "RESISTANCE", "low": 3599.0, "high": 3601.0}]}
+    t = market_points(m, setup={"direction": "LONG"})
+    assert "searah dengan sinyal BELI" in t and "3606.43 → 3600.00 (-6.43 USD) → harga terkoreksi turun" in t
+    assert "Support 3590.0–3595.0 → berada 5.00 USD di bawah harga" in t and "di dalam zona ini" in t
+
+
+def test_macro_points_cause_and_effect():
+    t = macro_points(MACRO, [])
+    assert "• Yield 10Y: 4.84% → 5.02% (naik 0.18) → XAU 🔴 bear" in t
+    assert "• Indeks dolar: 125.16 → 125.88 (naik 0.72) → XAU 🔴 bear" in t
+    assert "• Ekspektasi inflasi: 2.13% → 2.17% (naik 0.04) → XAU 🟢 sedikit bull" in t
+    assert "3 dari 4 faktor menekan emas" in t and "tidak ada di jadwal 48 jam" in t
+    down = macro_points({"DGS10": {"value": 4.0, "chg_5obs": -0.1}, "DFII10": {"value": 2.0, "chg_5obs": 0.0},
+                         "DTWEXBGS": {"error": "Timeout"}},
+                        [{"event": "CPI (inflasi)", "time_utc": "2027-01-13 13:30:00+00:00", "impact": "tinggi"}])
+    assert "4.10% → 4.00% (turun 0.10) → XAU 🟢 bull" in down and "tetap 2.00%" in down
+    assert "CPI (inflasi): Rab 13 Jan 20:30 WIB → risiko gejolak tinggi" in down and "tidak ada di jadwal" not in down
+    assert "arah makro tidak pasti" in macro_points({"error": "FRED_API_KEY kosong"}, [])
+
+
+def test_code_answers_not_labeled_as_ai():
+    msg = format_team("Analisa", code_answers(market_points(MARKET), macro_points(MACRO, [])), esc)
+    assert "bukan AI" in msg and "Model:" not in msg and msg.count("<b>Kesimpulan:</b>") == 2
 
 
 def test_llm_budget(monkeypatch):

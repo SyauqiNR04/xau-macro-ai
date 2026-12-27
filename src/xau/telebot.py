@@ -225,7 +225,7 @@ HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
         "/status — sinyal aktif dan posisi hari ini\n"
         "/bias — arah tren dan zona terdekat\n"
         "/news — jadwal berita penting\n"
-        "/analisa — penjelasan tim AI tentang pasar &amp; berita\n"
+        "/analisa — poin sebab-akibat pasar &amp; berita\n"
         "\n<b>Catat trade (penting!)</b>\n"
         "/fill HARGA ID — order Anda terisi di harga ini\n"
         "/exit HARGA sl|tp|time ID — posisi ditutup\n"
@@ -245,12 +245,12 @@ HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
 
 
 HELP_PUBLIC = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
-               "Akses terbatas: cek pasar dan analisa tim AI.\n"
+               "Akses terbatas: cek pasar dan analisa.\n"
                "\n<b>Cek pasar</b>\n"
                "/status — sinyal aktif dan posisi hari ini\n"
                "/bias — arah tren dan zona terdekat\n"
                "/news — jadwal berita penting\n"
-               "/analisa — penjelasan tim AI tentang pasar &amp; berita\n"
+               "/analisa — poin sebab-akibat pasar &amp; berita\n"
                "\n<i>Hanya untuk belajar dan uji coba, bukan saran keuangan.</i>")
 
 
