@@ -199,6 +199,15 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 - Akun lain yang diizinkan menerima **notifikasi sinyal** (entry, SL, TP, batas batal, dan kabar batal) di chat pribadi mereka,
   tanpa lot, saldo, jurnal, atau laporan eksekusi. Bot tidak memasang order untuk mereka.
 
+### Tahap 14: Riset v4 kedua, ikuti arah pasar ([v4-follow-trend-research.md](v4-follow-trend-research.md))
+- Uji menambah SELL saat H4 dan H1 turun, dengan protokol yang di-commit sebelum hasil dilihat.
+- Hasil: **tidak lulus**. SELL +0.062R pada slippage 0.10, tetapi −0.030R pada 0.20, dan drawdown gabungan 18.4R (hanya BELI 12.9R).
+- SELL sekarang **dipantau sebagai simulasi**: pesan 👁 ke admin, catatan di `reports/sell_watch_signals.csv`, dan rekap lewat `/sell`.
+  Tidak ada order SELL, dan jurnal forward test tidak tersentuh.
+- **Bug serius diperbaiki sebelum trade pertama:** scan live gagal setiap kali hari itu sudah ada trade (`int("LONG")`), sehingga hasil tidak akan
+  tercatat dan batas waktu 4 jam tidak dijalankan. Tes `tests/test_live_scan.py` menjaganya.
+- Hanya BELI memang bisa sepi lama: 46% minggu tanpa trade, dengan jeda terlama 113 hari di 2020–2024.
+
 ## Susunan tim agent
 
 | Agent | Jenis | Tugas |

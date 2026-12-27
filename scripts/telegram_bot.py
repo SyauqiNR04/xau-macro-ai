@@ -51,6 +51,7 @@ from xau.mt5_feed import TERMINAL  # noqa: E402
 STATE = ROOT / "reports" / "telegram_bot_state.json"
 LOG = ROOT / "reports" / "forward_test_signals.csv"
 JOURNAL = ROOT / "reports" / "forward_test_journal.csv"
+SELL_LOG = ROOT / "reports" / "sell_watch_signals.csv"
 LOCK = ROOT / "reports" / "telegram_bot.lock"
 AGENT_JOURNAL = ROOT / "reports" / "agent_journal.jsonl"
 MACRO_CACHE = ROOT / "reports" / "macro_cache.json"
@@ -221,6 +222,24 @@ class Bot:
                 self.viewer_worker.submit(self.tg.send, uid, text)
         for k in list(sent)[:-100]:
             sent.pop(k)
+
+    def sell_watch(self, stamp: str) -> None:
+        """Pantauan SELL: kirim ke admin dan catat ke file sendiri. Event-nya tidak pernah diberikan ke eksekutor,
+        jurnal forward test, atau akun lain."""
+        w = (self.result or {}).get("sell_watch")
+        if not w or w.get("error"):
+            if w:
+                print(f"Pantauan SELL gagal: {w['error']}")
+            return
+        st = self.state.setdefault("sell_watch", {})
+        first = "seen" not in st
+        res = tb.sell_watch_result(self.result)
+        events = tb.diff_events(res, st)
+        tb.log_events(SELL_LOG, res, events, stamp)
+        tb.prune_seen(st)
+        for ev in events:
+            if ev["notify"] and (not first or ev["kind"] == "PENDING"):
+                self.tg.send(self.chat_id, tb.fmt_sell_watch(ev))
 
     # --- eksekusi otomatis ----------------------------------------------------------------
     def broker(self):
@@ -499,6 +518,11 @@ class Bot:
         except Exception as e:  # notifikasi akun lain tidak boleh mengganggu bot admin
             traceback.print_exc()
             print(f"Notifikasi akun lain gagal: {type(e).__name__}: {e}")
+        try:
+            self.sell_watch(stamp)
+        except Exception as e:  # pantauan SELL tidak boleh mengganggu sinyal utama
+            traceback.print_exc()
+            print(f"Pantauan SELL gagal: {type(e).__name__}: {e}")
         for w in self.result.get("warnings", []):
             self.warn_once(w)
         today = str(t.date())
@@ -680,6 +704,9 @@ class Bot:
             return
         if cmd == "/risiko":
             self.tg.send(self.chat_id, self.risk_text())
+            return
+        if cmd == "/sell":
+            self.tg.send(self.chat_id, tb.fmt_sell_recap(coach.read_csv_rows(SELL_LOG)))
             return
         if cmd == "/pelajaran":
             self.tg.send(self.chat_id, self.lessons_text())
@@ -905,9 +932,10 @@ def main():
         get_chat_id()
         return
     if args.dry_run:
-        global STATE, LOG, AGENT_JOURNAL, BACKLOG, RISK_SHADOW
+        global STATE, LOG, SELL_LOG, AGENT_JOURNAL, BACKLOG, RISK_SHADOW
         STATE = STATE.with_name("telegram_bot_state.dryrun.json")
         LOG = LOG.with_name("forward_test_signals.dryrun.csv")
+        SELL_LOG = SELL_LOG.with_name("sell_watch_signals.dryrun.csv")
         AGENT_JOURNAL = AGENT_JOURNAL.with_name("agent_journal.dryrun.jsonl")
         BACKLOG = BACKLOG.with_name("research_backlog.dryrun.jsonl")
         RISK_SHADOW = RISK_SHADOW.with_name("risk_shadow.dryrun.csv")
