@@ -229,6 +229,10 @@ Kapan pesan dikirim:
 
 Bot tidak bisa mengirim pesan bila laptop mati, tidur, atau tidak tersambung internet.
 
+**Kebal Ctrl+C:** bot dan peluncurnya (`run_bot.ps1`) pernah berhenti bersamaan karena menerima sinyal Ctrl+C dari luar
+(kode `0xC000013A`). Sekarang keduanya mengabaikan Ctrl+C dan Ctrl+Break. Penutupan konsol, logoff, dan shutdown Windows tetap
+menghentikan bot, tetapi dicatat di log sebagai `sinyal dari Windows: ...` supaya penyebabnya terlihat.
+
 **Penjaga:** task "XAU Telegram Bot" di Task Scheduler punya pemicu tambahan setiap 5 menit, selain pemicu saat login.
 Pengaturan `IgnoreNew` mencegah dua bot berjalan bersamaan; bila bot mati, pemicu berikutnya menyalakannya lagi dalam paling lama 5 menit.
 
