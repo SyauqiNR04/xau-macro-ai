@@ -1,7 +1,7 @@
 ﻿# Saklar bot XAU: satu jendela kecil dengan status dan tombol ON / OFF.
 # Dibuka lewat shortcut "Saklar Bot XAU" di desktop (lihat docs/telegram-bot.md).
 #   ON  = buka 9router bila belum jalan (jendela diperkecil), aktifkan task "XAU Telegram Bot"
-#         (termasuk penjaga 5 menit) lalu jalankan bot
+#         (termasuk penjaga 1 menit) lalu jalankan bot
 #   OFF = nonaktifkan task (penjaga ikut berhenti) lalu hentikan bot
 param([switch]$On, [switch]$Off, [switch]$Status)
 $TaskName = 'XAU Telegram Bot'
@@ -18,7 +18,7 @@ function Get-BotState {
     $running = @(Get-BotProcess | Where-Object { $_.CommandLine -match 'telegram_bot' }).Count -gt 0
     $enabled = $t.State -ne 'Disabled'
     if ($enabled -and $running) { return @{ Text = 'Bot MENYALA'; On = $true } }
-    if ($enabled) { return @{ Text = 'Bot sedang dinyalakan / menunggu penjaga (maks 5 menit)'; On = $true } }
+    if ($enabled) { return @{ Text = 'Bot sedang dinyalakan / menunggu penjaga (maks 1 menit)'; On = $true } }
     return @{ Text = 'Bot MATI (tidak akan menyala sampai ditekan ON)'; On = $false }
 }
 
