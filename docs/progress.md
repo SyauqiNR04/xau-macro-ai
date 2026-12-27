@@ -162,7 +162,7 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 ### Tahap 12: Cek kesiapan, penjaga, dan saklar ON/OFF
 - **Masalah yang ditemukan:** bot sempat mati pukul 22:20 WIB karena dihentikan dari luar (kode `0xC000013A`),
   dan Task Scheduler tidak menyalakannya lagi, sehingga `/auto` tidak dibalas.
-- **Penjaga:** task "XAU Telegram Bot" diberi pemicu tambahan setiap 5 menit, selain pemicu saat login.
+- **Penjaga:** task "XAU Telegram Bot" diberi pemicu tambahan setiap 5 menit (sekarang setiap 1 menit, lihat di bawah), selain pemicu saat login.
   Pengaturan `IgnoreNew` mencegah dua bot berjalan bersamaan. Sudah diuji: bot dimatikan pukul 22:31:53 dan menyala lagi sendiri pukul 22:32:54.
 - **Cek kesiapan** (`src/xau/health.py`): bot memeriksa perangkat sesuai urutan menyalakan, yaitu charger, MT5 terbuka,
   login akun demo, koneksi broker, Algo Trading, data harga baru (saat pasar buka), dan 9router. Hasilnya dikirim ke Telegram
@@ -177,7 +177,18 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
   Cocok untuk saat laptop dipakai keperluan lain. **PR #14** di-merge, dan **PR #15** memperbarui dokumen ini.
 - **Tombol ON sekalian membuka 9router:** kalau 9router belum berjalan, ON membukanya di jendela cmd yang diperkecil
   (tanpa membuka browser dan tanpa cek update), lalu menyalakan bot. MT5 dibuka sendiri oleh bot saat mengambil data pertama.
-  Jendela saklar juga menampilkan status 9router. Tombol OFF hanya mematikan bot; 9router dan MT5 ditutup manual. **PR #16** di-merge.
+  Jendela saklar juga menampilkan status 9router. Tombol OFF hanya mematikan bot; 9router dan MT5 ditutup manual. **PR #16** di-merge,
+  dan **PR #17** memperbarui dokumen ini.
+- **Bot mati lagi setelah laptop dinyalakan (27 Des, 23:53 WIB):** bot dan peluncurnya berhenti bersamaan dengan kode `0xC000013A`
+  beberapa detik setelah ON ditekan. Log MT5 menunjukkan MT5 tidak restart. Penyebab yang paling mungkin: jendela konsol yang
+  muncul sekejap saat bot dinyalakan tertutup dengan tombol X, dan itu menghentikan semua program di dalam konsol tersebut.
+  Perbaikannya:
+  - bot dan peluncur mengabaikan Ctrl+C dan Ctrl+Break, dan mencatat penutupan konsol, logoff, atau shutdown di log
+  - task sekarang menjalankan `scripts/run_bot_hidden.vbs`, yang membuka bot **tanpa jendela sama sekali sejak awal**, sehingga tidak
+    ada yang bisa tertutup tanpa sengaja dan game layar penuh tidak terganggu; tombol OFF ikut menghentikan peluncur ini
+  - penjaga dipercepat menjadi **setiap 1 menit**
+  - hasil uji: OFF tidak menyisakan proses, ON berjalan tanpa jendela, Ctrl+C diabaikan, dan setelah dimatikan paksa bot menyala lagi dalam 32 detik
+  **PR #18** di-merge, dan dokumentasinya menyusul di **PR #19**.
 - Beban di laptop: bot sekitar 95 MB RAM, MT5 sekitar 40 MB, dan 9router sekitar 120 MB.
 
 ## Susunan tim agent
@@ -206,16 +217,16 @@ Inti sistem, yaitu strategi dan sinyal, tetap murni kode. Semua agent AI memakai
 | Eksekusi | Hanya backtest | Bot Telegram live 24/7 yang memasang order sendiri di akun demo, dengan jurnal otomatis dari MT5 |
 | Ukuran lot | Tetap di simulasi | Dihitung dari saldo setiap order (risiko 1%), sehingga hasilnya compounding |
 | Akses | Hanya pemilik | Pemilik (admin) dan akun lain yang diizinkan, dengan perintah terbatas |
-| Keandalan | Dijalankan manual | Menyala saat login, penjaga 5 menit, cek kesiapan lewat Telegram, dan saklar ON/OFF di desktop |
+| Keandalan | Dijalankan manual | Menyala saat login tanpa jendela, kebal Ctrl+C, penjaga 1 menit, cek kesiapan lewat Telegram, dan saklar ON/OFF di desktop |
 | Analisa | Angka mentah | 5 agent AI berbahasa Indonesia dengan validasi angka |
 | Risiko | Hanya SL dan TP | Manajer risiko bayangan yang dievaluasi terhadap hasil nyata |
 | Riset | Manual | Pelatih mingguan dan peneliti dengan backlog riset v4 |
 | Pesan bot | Teknis | Bahasa sehari-hari dengan jam WIB dan harga live MT5 |
-| Kode | Sekitar 20 commit riset | 16 PR di-merge (+7.287 / −206 baris), 75 tes lulus |
+| Kode | Sekitar 20 commit riset | 19 PR di-merge (+7.344 / −212 baris), 75 tes lulus |
 
 ## File penting
 - `frozen_strategies.yaml`: definisi strategi beku dan kriteria forward test.
-- `scripts/telegram_bot.py`, `scripts/run_bot.ps1`: bot dan launcher-nya.
+- `scripts/telegram_bot.py`, `scripts/run_bot.ps1`, `scripts/run_bot_hidden.vbs`: bot, launcher-nya, dan peluncur tanpa jendela yang dipakai Task Scheduler.
 - `scripts/bot_switch.ps1`: jendela saklar ON/OFF (shortcut **Saklar Bot XAU** di desktop).
 - `src/xau/health.py`: cek kesiapan perangkat.
 - `src/xau/journal.py`, `src/xau/analysts.py`, `src/xau/risk.py`, `src/xau/coach.py`, `src/xau/macro_context.py`, `src/xau/llm.py`: modul inti bot.
