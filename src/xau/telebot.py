@@ -124,6 +124,26 @@ def fmt_setup(result: dict, role: str, setup: dict) -> str:
     return "\n".join(lines)
 
 
+def fmt_viewer_signal(result: dict, role: str, setup: dict) -> str:
+    """Notifikasi sinyal untuk akun lain: hanya isi sinyal, tanpa lot, saldo, jurnal, atau laporan eksekusi admin."""
+    kind, o, d = status_kind(setup["status"]), setup["order"], setup["direction"]
+    act = DIR_ID.get(d, d)
+    foot = "<i>Sinyal uji strategi, bukan saran finansial. Memasang atau tidak sepenuhnya keputusan Anda.</i>"
+    if kind != "PENDING":
+        why = {"INVALIDATED": "harga menembus sisi lain zona", "EXPIRED": "harga entry tidak kena dalam batas waktu"}.get(
+            kind, "diblokir aturan strategi")
+        return "\n".join([f"⚪ <b>SINYAL {act} BATAL</b>", f"{_label(result, role)} · XAUUSD · entry {o['trigger_price']}",
+                          f"• {why} → sinyal tidak berlaku lagi", "• Kalau Anda memasang order ini → hapus order yang belum terisi", foot])
+    close = f"; tutup paksa {o['force_close_utc'][0]:02d}:{o['force_close_utc'][1]:02d} UTC" if o.get("force_close_utc") else ""
+    return "\n".join([
+        f"🔔 <b>SINYAL {act} XAUUSD</b>", f"{_label(result, role)} · candle {local(setup['signal_candle_utc'])}", "",
+        f"• Entry: <b>{esc(o['type'])}</b> di <b>{o['trigger_price']}</b>",
+        f"• 🛑 Stop loss: <b>{o['stop_loss']}</b>", f"• 🎯 Take profit: <b>{o['take_profit']}</b>",
+        f"• Harga {'turun di bawah' if d == 'LONG' else 'naik di atas'} {o['cancel_if_price_crosses']} sebelum entry → sinyal batal",
+        f"• Entry belum kena dalam {_dur(o['valid_for_m5_candles'])} → sinyal batal",
+        f"• Strategi menahan posisi paling lama {_dur(o['max_hold_m5_candles'])}{close}", "", foot])
+
+
 def fmt_trade_closed(result: dict, role: str, t: dict) -> str:
     r = t["R"] or 0
     head = "✅ <b>SIMULASI: TRADE UNTUNG</b>" if r > 0 else "❌ <b>SIMULASI: TRADE RUGI</b>"
@@ -234,7 +254,7 @@ HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
         "\n<b>Eksekusi otomatis (khusus demo)</b>\n"
         "/auto — status, saldo &amp; ukuran lot · /auto off — jeda · /auto on — lanjut · /stop — jeda\n"
         "/cek — cek kesiapan laptop, MT5, Algo Trading, 9router\n"
-        "\n<b>Akun lain</b> (chat pribadi, hanya /status /bias /news /analisa)\n"
+        "\n<b>Akun lain</b> (chat pribadi: notifikasi sinyal, /status /bias /news /analisa)\n"
         "/izinkan ID · /cabut ID · /pengguna — daftar akun\n"
         "\n<b>Evaluasi</b>\n"
         "/risiko — penilaian risiko vs hasil nyata\n"
@@ -245,12 +265,13 @@ HELP = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
 
 
 HELP_PUBLIC = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
-               "Akses terbatas: cek pasar dan analisa.\n"
+               "Akses terbatas: cek pasar, analisa, dan notifikasi sinyal.\n"
                "\n<b>Cek pasar</b>\n"
                "/status — sinyal aktif dan posisi hari ini\n"
                "/bias — arah tren dan zona terdekat\n"
                "/news — jadwal berita penting\n"
                "/analisa — poin sebab-akibat pasar &amp; berita\n"
+               "\n🔔 Sinyal baru dikirim otomatis ke chat pribadi akun yang diizinkan. Bot tidak memasang order untuk Anda.\n"
                "\n<i>Hanya untuk belajar dan uji coba, bukan saran keuangan.</i>")
 
 

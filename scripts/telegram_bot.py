@@ -137,6 +137,8 @@ class Bot:
         self.team = Team() if self.team_on else None
         self.agent_journal = AgentJournal(AGENT_JOURNAL)
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tim-analis")
+        # notifikasi sinyal ke akun lain di thread sendiri: tidak menunggu AI dan tidak menunda order admin
+        self.viewer_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sinyal-akun-lain")
         self._cal_cache = (None, [])
         self.backlog = coach.Backlog(BACKLOG)
         # grup Telegram: admin = semua perintah; anggota lain hanya PUBLIC_CMDS
@@ -198,6 +200,27 @@ class Bot:
 
     def viewers(self) -> set:
         return self.env_viewers | set(self.state.get("viewers", {}))
+
+    def notify_viewers(self, events: list[dict]) -> None:
+        """Kirim sinyal baru ke akun yang diizinkan, dan kabar batal hanya untuk sinyal yang pernah dikirim ke akun itu."""
+        ids = sorted(u for u in self.viewers() if u.lstrip("-").isdigit() and u != self.chat_id)
+        sent = self.state.setdefault("viewer_signals", {})
+        for ev in events:
+            if ev["type"] != "setup":
+                continue
+            if ev["kind"] == "PENDING" and ev["notify"]:
+                to = ids
+                if to:
+                    sent[ev["key"]] = to
+            elif ev["kind"] in ("INVALIDATED", "EXPIRED", "BLOCKED"):
+                to = [u for u in sent.pop(ev["key"], []) if u in ids]  # akses yang sudah dicabut tidak dikirimi
+            else:
+                continue
+            text = tb.fmt_viewer_signal(self.result, ev["role"], ev["item"]) if to else ""
+            for uid in to:
+                self.viewer_worker.submit(self.tg.send, uid, text)
+        for k in list(sent)[:-100]:
+            sent.pop(k)
 
     # --- eksekusi otomatis ----------------------------------------------------------------
     def broker(self):
@@ -471,6 +494,11 @@ class Bot:
         if self.auto_on:
             self.auto_sync(events)
         self.journal.save()
+        try:
+            self.notify_viewers(events)
+        except Exception as e:  # notifikasi akun lain tidak boleh mengganggu bot admin
+            traceback.print_exc()
+            print(f"Notifikasi akun lain gagal: {type(e).__name__}: {e}")
         for w in self.result.get("warnings", []):
             self.warn_once(w)
         today = str(t.date())
@@ -572,7 +600,7 @@ class Bot:
             ids = sorted(self.viewers())
             if not ids:
                 return "👥 Belum ada akun lain yang diizinkan. Akun lain yang mengirim pesan ke bot akan muncul sebagai permintaan akses."
-            return "👥 <b>Akun yang diizinkan</b> (hanya /status /bias /news /analisa)\n" + "\n".join(
+            return "👥 <b>Akun yang diizinkan</b> (notifikasi sinyal, /status /bias /news /analisa)\n" + "\n".join(
                 f"• <code>{i}</code>" + (" (dari .env)" if i in self.env_viewers else "") for i in ids) + \
                 "\n\nCabut: <code>/cabut ID</code>"
         if not args or not args[0].lstrip("-").isdigit():
@@ -581,8 +609,9 @@ class Bot:
         if cmd == "/izinkan":
             v[uid] = str(now_utc().floor("s"))
             save_state(self.state)
-            self.tg.send(uid, "✅ Akses Anda sudah diizinkan. Kirim /help untuk melihat perintah.")
-            return f"✅ ID <code>{uid}</code> diizinkan (hanya /status /bias /news /analisa)."
+            self.tg.send(uid, "✅ Akses Anda sudah diizinkan. Sinyal baru akan dikirim ke chat ini. "
+                              "Kirim /help untuk melihat perintah.")
+            return f"✅ ID <code>{uid}</code> diizinkan (notifikasi sinyal, /status /bias /news /analisa)."
         v.pop(uid, None)
         asked = self.state.setdefault("access_asked", [])
         if uid in asked:

@@ -39,7 +39,9 @@ R nyata = (exit − fill) × arah ÷ risiko rencana. Data tersimpan di `reports/
 `/rekap` juga menampilkan hasil simulasi bot pada periode yang sama sebagai pembanding.
 
 ## Tim analis AI (tahap 2a) — hanya informatif
-Setiap notifikasi setup dan ringkasan harian mendapat **balasan susulan** dari tim (10–60 detik kemudian):
+Setiap notifikasi setup dan ringkasan harian mendapat **balasan susulan** berupa poin sebab → akibat, misalnya
+`Yield 10Y: 4.84% → 5.02% (naik 0.18) → XAU 🔴 bear`. Analis pasar dan makro **disusun oleh kode** (`src/xau/points.py`), tanpa AI dan tanpa token.
+Penulis jurnal, pelatih, dan peneliti tetap memakai AI dengan format poin yang sama:
 
 | Anggota | Isi | Sumber fakta |
 |---|---|---|
@@ -50,6 +52,7 @@ Setiap notifikasi setup dan ringkasan harian mendapat **balasan susulan** dari t
 Perintah: `/analisa` (analisa sekarang), `/pelajaran` (5 evaluasi terakhir).
 
 Aturan keselamatan:
+- Sebab-akibat makro adalah kecenderungan umum, bukan kepastian, dan tidak mengubah sinyal.
 - Semua angka dihitung oleh kode; model hanya merangkai kalimat. Kalimat yang memuat angka di luar fakta **dibuang otomatis**
   (`llm.drop_unverified_sentences`), dan jumlahnya ditampilkan.
 - Prompt melarang saran beli/jual/entry/exit atau mengubah SL/TP. Tim tidak bisa mengubah sinyal.
@@ -65,7 +68,7 @@ LLM_MAX_CALLS_DAY=60                     # batas panggilan per hari
 LLM_ENABLED=1                            # 0 = matikan tim
 ```
 Uji tanpa mengirim ke Telegram: `python .\scripts\telegram_bot.py --once --dry-run --no-mt5 --team-test`.
-9router dan model di combo `analist-stabil` bisa berganti-ganti; nama model yang menjawab ditampilkan di setiap analisa.
+9router dan model di combo `analist-stabil` bisa berganti-ganti; nama model yang menjawab ditampilkan di setiap tulisan AI.
 
 ## Menyala otomatis (Task Scheduler)
 Task **XAU Telegram Bot** menjalankan `scripts/run_bot_hidden.vbs` saat Anda login ke Windows dan setiap 1 menit sebagai penjaga.
@@ -186,13 +189,16 @@ Sinyal dan laporan dikirim ke satu chat utama (`TELEGRAM_CHAT_ID`), yang bisa be
 ## Akun lain lewat chat pribadi (disarankan)
 
 Chat admin tetap pribadi. Akun lain bisa mengirim pesan langsung ke bot dan hanya melihat balasan untuk dirinya sendiri.
-Mereka tidak pernah melihat isi chat admin, sinyal, jurnal, maupun saldo.
+Mereka menerima notifikasi sinyal, tetapi tidak pernah melihat isi chat admin, jurnal, saldo, lot, atau laporan eksekusi.
+`/status` juga menampilkan sinyal yang menunggu dan posisi terbuka menurut hitungan bot.
 
 1. Akun lain mengirim pesan apa saja ke bot. Bot menjawab "belum diizinkan" dan mengirim permintaan akses ke admin, berisi ID akun tersebut.
 2. Admin membalas `/izinkan ID`. Akun itu lalu bisa memakai `/status`, `/bias`, `/news`, dan `/analisa` (paling sering 1x per 10 menit, dihitung untuk semua akun lain bersama), plus `/help` versi singkat.
-3. `/pengguna` menampilkan daftar akun yang diizinkan; `/cabut ID` mencabut akses.
+3. Setiap sinyal baru (dari kedua strategi) otomatis dikirim ke chat pribadi mereka: harga entry, SL, TP, dan batas batal. Bila sinyal itu batal, kedaluwarsa, atau diblokir, mereka juga diberi tahu.
+   Bot tidak memasang order untuk mereka; memasang atau tidak adalah keputusan mereka sendiri.
+4. `/pengguna` menampilkan daftar akun yang diizinkan; `/cabut ID` mencabut akses.
 
-Izin bisa juga ditulis tetap di `.env`: `TELEGRAM_VIEWER_IDS=ID1,ID2`. Isi `*` untuk mengizinkan siapa saja (tidak disarankan karena `/analisa` memakai kuota AI).
+Izin bisa juga ditulis tetap di `.env`: `TELEGRAM_VIEWER_IDS=ID1,ID2`. Isi `*` untuk mengizinkan siapa saja (tidak disarankan; notifikasi sinyal tetap hanya dikirim ke ID yang terdaftar).
 
 ## Grup Telegram (opsional)
 
