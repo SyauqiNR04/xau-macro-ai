@@ -8,7 +8,7 @@ $TaskName = 'XAU Telegram Bot'
 
 function Get-BotProcess {
     Get-CimInstance Win32_Process | Where-Object {
-        $_.ProcessId -ne $PID -and $_.CommandLine -match 'scripts\\telegram_bot\.py|scripts\\run_bot\.ps1'
+        $_.ProcessId -ne $PID -and $_.CommandLine -match 'scripts\\telegram_bot\.py|scripts\\run_bot\.ps1|scripts\\run_bot_hidden\.vbs'
     }
 }
 
