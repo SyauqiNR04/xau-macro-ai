@@ -217,6 +217,10 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 - Keduanya **tidak lulus** dan merugi di 2020–2024: sweep −0,044R (196 trade), FVG −0,070R (177 trade), pada slippage 0,10.
 - Dokumen itu juga memuat peringkat semua strategi. Return tertinggi: v3 BELI + SELL (+179%), tetapi jatuh ke +27% pada slippage 0,20. v3 tetap yang paling tahan.
 
+### Tahap 17: Riset v4 kelima, trend following dua arah di H4 ([v4-trend-h4-research.md](v4-trend-h4-research.md))
+- Breakout gaya Turtle untuk BUY dan SELL: **tidak lulus**. Return −1,0% (20/10) dan +2,3% (55/20) dengan drawdown 28,6% dan 23,0%.
+- BUY untung tetapi SELL rugi di kedua varian. Swap XAUUSDm di akun demo tercatat 0 pada 28 Des 2026.
+
 ## Susunan tim agent
 
 | Agent | Jenis | Tugas |
