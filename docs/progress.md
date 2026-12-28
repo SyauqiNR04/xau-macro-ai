@@ -213,6 +213,10 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 - Hasil 2020–2024: **tidak lulus**. Return turun dari 96,5% ke 86,0%, drawdown hanya turun dari 10,6% ke 10,1%; hari terburuk membaik dari −3,39% ke −2,58%.
 - Holdout 2025+ belum dibuka. Membukanya perlu persetujuan khusus pengguna karena hanya bisa sekali.
 
+### Tahap 16: Riset v4 keempat, liquidity sweep dan FVG ([v4-sweep-fvg-research.md](v4-sweep-fvg-research.md))
+- Keduanya **tidak lulus** dan merugi di 2020–2024: sweep −0,044R (196 trade), FVG −0,070R (177 trade), pada slippage 0,10.
+- Dokumen itu juga memuat peringkat semua strategi. Return tertinggi: v3 BELI + SELL (+179%), tetapi jatuh ke +27% pada slippage 0,20. v3 tetap yang paling tahan.
+
 ## Susunan tim agent
 
 | Agent | Jenis | Tugas |
