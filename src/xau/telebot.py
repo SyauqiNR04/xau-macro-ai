@@ -35,6 +35,11 @@ def trade_key(role: str, trade: dict) -> str:
     return f"{role}|trade|{trade['entry_time_utc']}"
 
 
+def triggered_trade_key(ev: dict) -> str:
+    """Key trade yang lahir dari setup TERPICU ('TRIGGERED pada candle <waktu>')."""
+    return trade_key(ev["role"], {"entry_time_utc": ev["item"]["status"].split("candle ", 1)[-1]})
+
+
 def failed_checks(setup: dict) -> list[str]:
     return [k for k, v in setup.get("checks", {}).items() if not v]
 
@@ -142,6 +147,28 @@ def fmt_viewer_signal(result: dict, role: str, setup: dict) -> str:
         f"• Harga {'turun di bawah' if d == 'LONG' else 'naik di atas'} {o['cancel_if_price_crosses']} sebelum entry → sinyal batal",
         f"• Entry belum kena dalam {_dur(o['valid_for_m5_candles'])} → sinyal batal",
         f"• Strategi menahan posisi paling lama {_dur(o['max_hold_m5_candles'])}{close}", "", foot])
+
+
+def fmt_viewer_event(result: dict, ev: dict, counted: bool = True) -> str:
+    """Seluruh rangkaian sinyal untuk akun lain: baru, terpicu, batal, dan hasil."""
+    role, it = ev["role"], ev["item"]
+    act = DIR_ID.get(it["direction"], it["direction"])
+    foot = "<i>Hitungan bot, bukan saran finansial. Hasil Anda bisa berbeda.</i>"
+    if ev["type"] == "trade":
+        r = it["R"] or 0
+        why = {"SL": "kena stop loss", "TP": "kena take profit", "TIME": "batas waktu tahan habis",
+               "EOD": "tutup paksa akhir sesi"}.get(it["exit_reason"], esc(it["exit_reason"]))
+        extra = ["• Strategi sudah menutup posisi; posisi Anda sendiri, bila ada, tidak ikut ditutup bot"] \
+            if it["exit_reason"] in ("TIME", "EOD") else []
+        return "\n".join([f"{'✅' if r > 0 else '❌'} <b>HASIL SINYAL {act}: {r:+.2f}R</b>", f"{_label(result, role)} · XAUUSD",
+                          f"• {it['entry']} → {it['exit']} → {why}", *extra, foot])
+    if ev["kind"] != "TRIGGERED":
+        return fmt_viewer_signal(result, role, it)
+    o = it["order"]
+    note = "• Hasil akhirnya akan dikabari" if counted else \
+        "• Strategi tidak menghitung sinyal ini (masih memegang posisi lain atau batas harian tercapai) → tidak ada kabar hasil"
+    return "\n".join([f"🟢 <b>SINYAL {act} TERPICU</b>", f"{_label(result, role)} · XAUUSD · entry {o['trigger_price']}",
+                      f"• 🛑 SL {o['stop_loss']} · 🎯 TP {o['take_profit']}", note, foot])
 
 
 def fmt_trade_closed(result: dict, role: str, t: dict) -> str:
@@ -272,7 +299,8 @@ HELP_PUBLIC = ("🤖 <b>Bot sinyal XAUUSD — uji akun demo</b>\n"
                "/bias — arah tren dan zona terdekat\n"
                "/news — jadwal berita penting\n"
                "/analisa — poin sebab-akibat pasar &amp; berita\n"
-               "\n🔔 Sinyal baru dikirim otomatis ke chat pribadi akun yang diizinkan. Bot tidak memasang order untuk Anda.\n"
+               "\n🔔 Sinyal baru, terpicu, batal, dan hasilnya dikirim otomatis ke chat pribadi akun yang diizinkan. Bot tidak memasang order untuk Anda.\n"
+               "👁 Pesan PANTAUAN SELL hanya simulasi untuk dipantau, bukan ajakan entry.\n"
                "\n<i>Hanya untuk belajar dan uji coba, bukan saran keuangan.</i>")
 
 
@@ -306,25 +334,30 @@ def sell_watch_result(result: dict) -> dict:
     return {"frozen_id": result.get("frozen_id"), "strategies": {"sell_watch": result["sell_watch"]}}
 
 
-def fmt_sell_watch(ev: dict) -> str:
-    foot = "<i>Simulasi: bot tidak memasang order SELL. Di uji 2020–2024, SELL belum lulus. Bukan saran finansial.</i>"
+def fmt_sell_watch(ev: dict, counted: bool = True, viewer: bool = False) -> str:
+    """``counted=False``: setup terpicu saat simulasi lain masih berjalan, jadi tidak akan ada hasilnya.
+    ``viewer=True``: untuk akun lain, tanpa perintah khusus admin."""
+    foot = "<i>Simulasi, bukan ajakan entry: bot tidak memasang order SELL. Di uji 2020–2024, SELL belum lulus. Bukan saran finansial.</i>"
     it = ev["item"]
     if ev["type"] == "trade":
         r = it["R"] or 0
         why = {"SL": "kena stop loss", "TP": "kena take profit", "TIME": "batas waktu tahan habis"}.get(
             it["exit_reason"], esc(it["exit_reason"]))
-        return "\n".join([f"👁 <b>PANTAUAN SELL selesai: {r:+.2f}R</b>",
-                          f"• {it['entry']} → {it['exit']} → {why}", "• Rekap: /sell", foot])
+        return "\n".join([f"👁 <b>SIMULASI · PANTAUAN SELL selesai: {r:+.2f}R</b>",
+                          f"• {it['entry']} → {it['exit']} → {why}", *([] if viewer else ["• Rekap: /sell"]), foot])
     o = it["order"]
     if ev["kind"] == "TRIGGERED":
-        return "\n".join(["👁 <b>PANTAUAN SELL terpicu</b>", f"• Harga menyentuh {o['trigger_price']} → simulasi berjalan",
+        if not counted:
+            return "\n".join([f"👁 <b>SIMULASI · PANTAUAN SELL terpicu</b> · entry {o['trigger_price']}",
+                              "• Simulasi SELL lain masih berjalan → sinyal ini tidak dihitung, tidak ada kabar hasilnya", foot])
+        return "\n".join(["👁 <b>SIMULASI · PANTAUAN SELL terpicu</b>", f"• Harga menyentuh {o['trigger_price']} → simulasi berjalan",
                           f"• 🛑 SL {o['stop_loss']} · 🎯 TP {o['take_profit']}", foot])
     if ev["kind"] != "PENDING":
         why = {"INVALIDATED": "harga menembus sisi lain zona", "EXPIRED": "harga entry tidak kena dalam batas waktu"}.get(
             ev["kind"], "diblokir aturan")
-        return "\n".join([f"👁 <b>PANTAUAN SELL batal</b> · entry {o['trigger_price']}", f"• {why} → tidak dihitung", foot])
+        return "\n".join([f"👁 <b>SIMULASI · PANTAUAN SELL batal</b> · entry {o['trigger_price']}", f"• {why} → tidak dihitung", foot])
     return "\n".join([
-        "👁 <b>PANTAUAN SELL XAUUSD</b>", f"candle {local(it['signal_candle_utc'])}", "",
+        "👁 <b>SIMULASI · PANTAUAN SELL XAUUSD</b>", f"candle {local(it['signal_candle_utc'])}", "",
         "• Tren H4 dan H1 turun, harga ditolak di resistance → arah SELL",
         f"• Entry simulasi: {o['trigger_price']} · 🛑 SL {o['stop_loss']} · 🎯 TP {o['take_profit']}",
         f"• Harga naik di atas {o['cancel_if_price_crosses']} atau belum kena dalam {_dur(o['valid_for_m5_candles'])} → batal", "", foot])
