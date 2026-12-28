@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 import frozen_live_signal as fls  # noqa: E402
+import xau.telebot as tb  # noqa: E402
 from xau.modes import MODES  # noqa: E402
 
 DAY = pd.Timestamp("2024-07-09", tz="UTC")               # Selasa, bukan hari CPI/NFP/FOMC
@@ -73,7 +74,7 @@ def _bot(monkeypatch, tmp_path):
     return bot, sent, tbm
 
 
-def test_sell_watch_never_reaches_orders_journal_or_viewers(monkeypatch, tmp_path):
+def test_sell_watch_reaches_viewers_but_never_orders_or_journal(monkeypatch, tmp_path):
     bot, sent, tbm = _bot(monkeypatch, tmp_path)
     bot.state["viewers"] = {"77": "t"}
     bot.auto_on, synced = True, []
@@ -92,12 +93,78 @@ def test_sell_watch_never_reaches_orders_journal_or_viewers(monkeypatch, tmp_pat
     scan_with(frame(direction=-1))                         # terpicu
     scan_with(frame(direction=-1, last={"high": 2010.0}))  # kena SL
     scan_with(frame(direction=-1, last={"high": 2010.0}))  # tidak dikirim dua kali
-    heads = [t.split("\n")[0] for _, t in sent]
+    admin, viewer = ([t for c, t in sent if c == who] for who in ("42", "77"))
+    heads = [t.split("\n")[0] for t in admin]
     assert len(heads) == 3 and "PANTAUAN SELL XAUUSD" in heads[0] and "terpicu" in heads[1] and "selesai: -" in heads[2]
-    assert {c for c, _ in sent} == {"42"}                  # akun lain tidak menerima
+    assert [t.split("\n")[0] for t in viewer] == heads     # akun lain: sinyal, terpicu, hasil
+    assert all("SIMULASI" in t and "bukan ajakan entry" in t and "/sell" not in t for t in viewer)
+    assert {c for c, _ in sent} == {"42", "77"} and not bot.state["sell_watch"]["viewers"]
     assert synced == [] and bot.journal.rows == []         # tidak ada order dan jurnal
     recap = tbm.tb.fmt_sell_recap(tbm.coach.read_csv_rows(tbm.SELL_LOG))
     assert "Trade selesai: 1" in recap and "belum bisa disimpulkan" in recap
+
+
+def test_viewers_get_full_buy_sequence(monkeypatch, tmp_path):
+    bot, sent, tbm = _bot(monkeypatch, tmp_path)
+    monkeypatch.setenv("BOT_DEMO_BALANCE", "1000")
+    bot.state["viewers"] = {"77": "t"}
+
+    def scan_with(df):
+        out = scan(df)
+        monkeypatch.setattr(tbm, "run_scan", lambda *a: {
+            "frozen_id": "f", "last_closed_m5_open_utc": "x", "warnings": [], "strategies": {"primary": out}})
+        bot.scan()
+        bot.viewer_worker.submit(lambda: None).result()
+
+    scan_with(frame(bars_after=-1))
+    scan_with(frame())
+    bot.state["viewers"]["79"] = "t"                       # baru diizinkan: tidak menerima hasil sinyal lama
+    scan_with(frame(last={"low": 1990.0}))
+    scan_with(frame(last={"low": 1990.0}))                 # tidak dikirim dua kali
+    got = [t for c, t in sent if c == "77"]
+    heads = [t.split("\n")[0] for t in got]
+    assert len(heads) == 3 and "SINYAL BELI XAUUSD" in heads[0] and "TERPICU" in heads[1] and "HASIL SINYAL BELI: -" in heads[2]
+    assert "Hasil akhirnya akan dikabari" in got[1]
+    assert not any(x in t.lower() for t in got for x in ("lot", "saldo", "/exit", "/fill", "sinyal #"))
+    assert not [t for c, t in sent if c == "79"] and not bot.state["viewer_signals"]
+
+
+def _sell_events(bot, *evs, trades=()):
+    st = bot.state.setdefault("sell_watch", {})
+    bot._notify_accounts(list(evs), {"sell_watch": {"trades_today": list(trades)}}, st.setdefault("viewers", {}),
+                         lambda ev, counted: tb.fmt_sell_watch(ev, counted, viewer=True))
+    bot.viewer_worker.submit(lambda: None).result()
+
+
+def _setup(kind, status=None, key="k", notify=True):
+    order = {"trigger_price": 3590.0, "stop_loss": 3598.0, "take_profit": 3578.0, "cancel_if_price_crosses": 3595.0,
+             "valid_for_m5_candles": 5}
+    return {"type": "setup", "role": "sell_watch", "key": key, "kind": kind, "notify": notify,
+            "item": {"status": status or kind, "direction": "SHORT", "signal_candle_utc": "2026-12-28 13:00:00+00:00",
+                     "order": order}}
+
+
+def test_sell_followups_only_for_accounts_that_got_the_signal(monkeypatch, tmp_path):
+    bot, sent, _ = _bot(monkeypatch, tmp_path)
+    bot.state["viewers"] = {"77": "t", "78": "t", "42": "t"}   # 42 = admin, tidak dikirimi dua kali
+    _sell_events(bot, _setup("INVALIDATED", key="lama"), _setup("FILTERED", key="f", notify=False))
+    assert not sent
+    _sell_events(bot, _setup("PENDING"))
+    assert [c for c, _ in sent] == ["77", "78"]
+    del bot.state["viewers"]["78"]                             # izin dicabut
+    bot.state["viewers"]["79"] = "t"                           # baru diizinkan
+    sent.clear()
+    _sell_events(bot, _setup("INVALIDATED"))
+    assert [c for c, _ in sent] == ["77"] and "batal" in sent[0][1]
+
+
+def test_sell_triggered_while_other_simulation_runs_is_marked_uncounted(monkeypatch, tmp_path):
+    bot, sent, _ = _bot(monkeypatch, tmp_path)
+    bot.state["viewers"] = {"77": "t"}
+    _sell_events(bot, _setup("PENDING"))
+    _sell_events(bot, _setup("TRIGGERED", "TRIGGERED pada candle 2026-12-28 14:45:00+00:00"),
+                 trades=[{"entry_time_utc": "2026-12-28 14:30:00+00:00"}])
+    assert "tidak dihitung" in sent[-1][1] and not bot.state["sell_watch"]["viewers"]
 
 
 def test_sell_watch_error_does_not_break_bot(monkeypatch, tmp_path):

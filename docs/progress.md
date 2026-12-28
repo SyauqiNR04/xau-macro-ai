@@ -221,6 +221,12 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
 - Breakout gaya Turtle untuk BUY dan SELL: **tidak lulus**. Return −1,0% (20/10) dan +2,3% (55/20) dengan drawdown 28,6% dan 23,0%.
 - BUY untung tetapi SELL rugi di kedua varian. Swap XAUUSDm di akun demo tercatat 0 pada 28 Des 2026.
 
+### Tahap 18: Seluruh rangkaian sinyal untuk akun lain
+- Sinyal BELI: akun yang diizinkan kini juga menerima kabar terpicu dan hasil akhirnya (R). Sebelumnya hanya sinyal baru dan kabar batal.
+- Akun yang diizinkan kini menerima pantauan SELL berlabel **SIMULASI**: sinyal, terpicu, batal, dan hasil. Sebelumnya hanya admin.
+- Sinyal yang terpicu saat simulasi lain masih berjalan ditandai "tidak dihitung", karena simulasi hanya memegang satu posisi.
+- Tetap tanpa order SELL. Strategi beku, jurnal, dan hitungan 30 trade tidak berubah.
+
 ## Susunan tim agent
 
 | Agent | Jenis | Tugas |

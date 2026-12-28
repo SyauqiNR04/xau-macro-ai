@@ -203,29 +203,43 @@ class Bot:
         return self.env_viewers | set(self.state.get("viewers", {}))
 
     def notify_viewers(self, events: list[dict]) -> None:
-        """Kirim sinyal baru ke akun yang diizinkan, dan kabar batal hanya untuk sinyal yang pernah dikirim ke akun itu."""
+        """Kirim seluruh rangkaian sinyal strategi (baru, terpicu, batal, hasil) ke akun yang diizinkan."""
+        self._notify_accounts(events, self.result["strategies"], self.state.setdefault("viewer_signals", {}),
+                              lambda ev, counted: tb.fmt_viewer_event(self.result, ev, counted))
+
+    @staticmethod
+    def counted(ev: dict, strategies: dict) -> bool:
+        """False bila setup terpicu tetapi strategi tidak membuka trade (mis. masih memegang posisi lain)."""
+        if ev["type"] != "setup" or ev["kind"] != "TRIGGERED":
+            return True
+        return tb.triggered_trade_key(ev) in {tb.trade_key(ev["role"], t)
+                                              for t in strategies[ev["role"]].get("trades_today", [])}
+
+    def _notify_accounts(self, events: list[dict], strategies: dict, sent: dict, fmt) -> None:
+        """Sinyal baru dikirim ke semua akun yang diizinkan. Kabar lanjutan hanya untuk akun yang menerima sinyal
+        awalnya dan izinnya masih berlaku. ``sent``: key -> daftar akun."""
         ids = sorted(u for u in self.viewers() if u.lstrip("-").isdigit() and u != self.chat_id)
-        sent = self.state.setdefault("viewer_signals", {})
         for ev in events:
-            if ev["type"] != "setup":
+            if not ev["notify"]:
                 continue
-            if ev["kind"] == "PENDING" and ev["notify"]:
+            counted = self.counted(ev, strategies)
+            if ev["type"] == "setup" and ev["kind"] == "PENDING":
                 to = ids
                 if to:
                     sent[ev["key"]] = to
-            elif ev["kind"] in ("INVALIDATED", "EXPIRED", "BLOCKED"):
-                to = [u for u in sent.pop(ev["key"], []) if u in ids]  # akses yang sudah dicabut tidak dikirimi
             else:
-                continue
-            text = tb.fmt_viewer_signal(self.result, ev["role"], ev["item"]) if to else ""
+                to = [u for u in sent.pop(ev["key"], []) if u in ids]
+                if to and ev["type"] == "setup" and ev["kind"] == "TRIGGERED" and counted:
+                    sent[tb.triggered_trade_key(ev)] = to      # hasilnya nanti dikirim ke akun yang sama
+            text = fmt(ev, counted) if to else ""
             for uid in to:
                 self.viewer_worker.submit(self.tg.send, uid, text)
         for k in list(sent)[:-100]:
             sent.pop(k)
 
     def sell_watch(self, stamp: str) -> None:
-        """Pantauan SELL: kirim ke admin dan catat ke file sendiri. Event-nya tidak pernah diberikan ke eksekutor,
-        jurnal forward test, atau akun lain."""
+        """Pantauan SELL: kirim ke admin dan akun yang diizinkan, catat ke file sendiri.
+        Event-nya tidak pernah diberikan ke eksekutor atau jurnal forward test."""
         w = (self.result or {}).get("sell_watch")
         if not w or w.get("error"):
             if w:
@@ -239,7 +253,9 @@ class Bot:
         tb.prune_seen(st)
         for ev in events:
             if ev["notify"] and (not first or ev["kind"] == "PENDING"):
-                self.tg.send(self.chat_id, tb.fmt_sell_watch(ev))
+                self.tg.send(self.chat_id, tb.fmt_sell_watch(ev, self.counted(ev, res["strategies"])))
+        self._notify_accounts(events, res["strategies"], st.setdefault("viewers", {}),
+                              lambda ev, counted: tb.fmt_sell_watch(ev, counted, viewer=True))
 
     # --- eksekusi otomatis ----------------------------------------------------------------
     def broker(self):

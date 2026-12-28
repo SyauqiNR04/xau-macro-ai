@@ -171,7 +171,9 @@ Mode `--dry-run` menulis ke file `*.dryrun.*` tersendiri, jadi jurnal dan backlo
 Strategi beku hanya BELI, sehingga bot diam saat tren turun. Pantauan ini menunjukkan apa yang terjadi bila aturan v3 dicerminkan:
 H4 dan H1 turun, harga ditolak di resistance, lalu SELL STOP.
 
-- Pesan 👁 PANTAUAN SELL hanya dikirim ke admin. Akun lain tidak menerimanya.
+- Pesan 👁 SIMULASI · PANTAUAN SELL dikirim ke admin dan akun yang diizinkan, lengkap dengan kabar terpicu, batal, dan hasilnya.
+  Akun lain hanya menerima kabar lanjutan untuk sinyal yang pernah dikirim ke mereka. `/sell` tetap khusus admin.
+- Hanya satu simulasi berjalan dalam satu waktu. Sinyal yang terpicu saat simulasi lain masih berjalan ditandai "tidak dihitung".
 - **Tidak ada order yang dipasang.** Hasilnya tidak masuk jurnal, `/rekap`, atau kriteria forward test.
 - Catatan disimpan di `reports/sell_watch_signals.csv`; `/sell` menampilkan rekapnya.
 - Latar belakang: SELL tidak lulus uji 2020–2024 ([v4-follow-trend-research.md](v4-follow-trend-research.md)).
@@ -201,12 +203,13 @@ Sinyal dan laporan dikirim ke satu chat utama (`TELEGRAM_CHAT_ID`), yang bisa be
 ## Akun lain lewat chat pribadi (disarankan)
 
 Chat admin tetap pribadi. Akun lain bisa mengirim pesan langsung ke bot dan hanya melihat balasan untuk dirinya sendiri.
-Mereka menerima notifikasi sinyal, tetapi tidak pernah melihat isi chat admin, jurnal, saldo, lot, atau laporan eksekusi.
+Mereka menerima seluruh rangkaian sinyal (baru, terpicu, batal, hasil), tetapi tidak pernah melihat isi chat admin, jurnal, saldo, lot, atau laporan eksekusi.
 `/status` juga menampilkan sinyal yang menunggu dan posisi terbuka menurut hitungan bot.
 
 1. Akun lain mengirim pesan apa saja ke bot. Bot menjawab "belum diizinkan" dan mengirim permintaan akses ke admin, berisi ID akun tersebut.
 2. Admin membalas `/izinkan ID`. Akun itu lalu bisa memakai `/status`, `/bias`, `/news`, dan `/analisa` (paling sering 1x per 10 menit, dihitung untuk semua akun lain bersama), plus `/help` versi singkat.
-3. Setiap sinyal baru (dari kedua strategi) otomatis dikirim ke chat pribadi mereka: harga entry, SL, TP, dan batas batal. Bila sinyal itu batal, kedaluwarsa, atau diblokir, mereka juga diberi tahu.
+3. Setiap sinyal baru (dari kedua strategi) otomatis dikirim ke chat pribadi mereka: harga entry, SL, TP, dan batas batal. Mereka juga diberi tahu saat sinyal itu terpicu, batal, kedaluwarsa, atau diblokir, dan saat hasilnya keluar (dalam R, menurut hitungan bot).
+   Pantauan SELL juga dikirim, dengan label **SIMULASI** karena bot sendiri tidak memasang order SELL.
    Bot tidak memasang order untuk mereka; memasang atau tidak adalah keputusan mereka sendiri.
 4. `/pengguna` menampilkan daftar akun yang diizinkan; `/cabut ID` mencabut akses.
 
