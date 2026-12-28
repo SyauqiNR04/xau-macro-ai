@@ -208,6 +208,19 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
   tercatat dan batas waktu 4 jam tidak dijalankan. Tes `tests/test_live_scan.py` menjaganya.
 - Hanya BELI memang bisa sepi lama: 46% minggu tanpa trade, dengan jeda terlama 113 hari di 2020–2024.
 
+### Tahap 15: Riset v4 ketiga, batas harian ([v4-circuit-breaker-research.md](v4-circuit-breaker-research.md))
+- Uji batas rugi harian 2,5% dalam 3 peluru, dan berhenti saat untung hari itu mencapai 3R, di atas aturan v3.
+- Hasil 2020–2024: **tidak lulus**. Return turun dari 96,5% ke 86,0%, drawdown hanya turun dari 10,6% ke 10,1%; hari terburuk membaik dari −3,39% ke −2,58%.
+- Holdout 2025+ belum dibuka. Membukanya perlu persetujuan khusus pengguna karena hanya bisa sekali.
+
+### Tahap 16: Riset v4 keempat, liquidity sweep dan FVG ([v4-sweep-fvg-research.md](v4-sweep-fvg-research.md))
+- Keduanya **tidak lulus** dan merugi di 2020–2024: sweep −0,044R (196 trade), FVG −0,070R (177 trade), pada slippage 0,10.
+- Dokumen itu juga memuat peringkat semua strategi. Return tertinggi: v3 BELI + SELL (+179%), tetapi jatuh ke +27% pada slippage 0,20. v3 tetap yang paling tahan.
+
+### Tahap 17: Riset v4 kelima, trend following dua arah di H4 ([v4-trend-h4-research.md](v4-trend-h4-research.md))
+- Breakout gaya Turtle untuk BUY dan SELL: **tidak lulus**. Return −1,0% (20/10) dan +2,3% (55/20) dengan drawdown 28,6% dan 23,0%.
+- BUY untung tetapi SELL rugi di kedua varian. Swap XAUUSDm di akun demo tercatat 0 pada 28 Des 2026.
+
 ## Susunan tim agent
 
 | Agent | Jenis | Tugas |
