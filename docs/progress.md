@@ -208,6 +208,11 @@ Hasil di data development 2020–2024 dengan slippage 0.10. Angkanya optimistis 
   tercatat dan batas waktu 4 jam tidak dijalankan. Tes `tests/test_live_scan.py` menjaganya.
 - Hanya BELI memang bisa sepi lama: 46% minggu tanpa trade, dengan jeda terlama 113 hari di 2020–2024.
 
+### Tahap 15: Riset v4 ketiga, batas harian ([v4-circuit-breaker-research.md](v4-circuit-breaker-research.md))
+- Uji batas rugi harian 2,5% dalam 3 peluru, dan berhenti saat untung hari itu mencapai 3R, di atas aturan v3.
+- Hasil 2020–2024: **tidak lulus**. Return turun dari 96,5% ke 86,0%, drawdown hanya turun dari 10,6% ke 10,1%; hari terburuk membaik dari −3,39% ke −2,58%.
+- Holdout 2025+ belum dibuka. Membukanya perlu persetujuan khusus pengguna karena hanya bisa sekali.
+
 ## Susunan tim agent
 
 | Agent | Jenis | Tugas |

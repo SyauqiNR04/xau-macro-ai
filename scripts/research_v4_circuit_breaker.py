@@ -26,9 +26,9 @@ PERIODS = {"2020-2022": ("2020", "2023"), "2023-2024": ("2023", "2025"), "2020-2
 
 
 def circuit_breaker(tr: pd.DataFrame) -> pd.DataFrame:
-    """Buang entry setelah batas hari itu tersentuh. Sah dilakukan setelah simulasi karena posisi hanya satu
-    sekaligus dan semua trade v3 selesai di hari yang sama (diperiksa di bawah)."""
-    assert (tr.entry_time.dt.normalize() == tr.exit_time.dt.normalize()).all(), "ada trade yang menginap"
+    """Buang entry setelah batas hari itu tersentuh. Hasil trade dihitung ke hari entry-nya. Tidak mengintip masa
+    depan karena posisi hanya satu sekaligus: trade sebelumnya sudah selesai saat entry berikutnya (diperiksa)."""
+    assert (tr.entry_time.iloc[1:].to_numpy() >= tr.exit_time.iloc[:-1].to_numpy()).all(), "ada posisi tumpang tindih"
     keep, day, n, r = [], None, 0, 0.0
     for t in tr.itertuples():
         d = t.entry_time.normalize()
@@ -65,6 +65,8 @@ def main():
         base, _ = simulate_mode(df, cand, mode, slippage_usd=slip)
         base = base[(base.entry_time < end - pd.Timedelta(hours=4)) & (base.exit_time < end)].reset_index(drop=True)
         v4 = circuit_breaker(base)
+        night = base[base.entry_time.dt.normalize() != base.exit_time.dt.normalize()]
+        print(f"slippage {slip}: {len(night)} trade menginap", [f"{a} -> {b}" for a, b in zip(night.entry_time, night.exit_time)])
         dropped = base[~base.entry_time.isin(v4.entry_time)]
         cut[slip] = {"dibuang": len(dropped), "rata2_R_dibuang": float(dropped.R.mean()) if len(dropped) else None}
         for name, tr, risk in (("v3 risiko 1%", base, 1.0), ("v3 risiko sama", base, RISK), ("v4 batas harian", v4, RISK)):
